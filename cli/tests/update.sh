@@ -5,6 +5,9 @@
 # over them.
 #
 # Usage: update.sh <qdc> <update-feed> <tests directory>
+#
+# Needs xxd and OpenSSL 3's command line for the case signed by sign-feed.sh; without
+# them that case is signed by update-feed instead.
 
 set -eu
 
@@ -43,5 +46,20 @@ feed forged 99.0.0 --seed "$tests/updates/other.seed"
 feed lying 99.0.0 --sha256 0000000000000000000000000000000000000000000000000000000000000000
 feed elsewhere 99.0.0 --channel nightly
 feed outside 99.0.0 --url ../../elsewhere/QuickDC-99.0.0$kind
+
+# Signed by tools/sign-feed.sh, which the publishing step uses, rather than by
+# update-feed: the two have to build the same text. Where OpenSSL's command line
+# cannot sign Ed25519 (LibreSSL, or none at all), update-feed stands in.
+signer="$tests/../../tools/sign-feed.sh"
+mkdir -p "$work/feeds/shell/test/99.0.1"
+cp "$package" "$work/feeds/shell/test/99.0.1/QuickDC-99.0.1$kind"
+"$feeder" --seed "$tests/updates/test.seed" --channel test --version 99.0.1 \
+	--url "99.0.1/QuickDC-99.0.1$kind" --package "$package" > "$work/shell.json"
+platform=$(sed -n 's/.*"platform": "\([^"]*\)".*/\1/p' "$work/shell.json")
+if printf x | openssl pkeyutl -sign -rawin -inkey /dev/null >/dev/null 2>&1 || openssl pkeyutl -help 2>&1 | grep -q rawin; then
+	"$tests/../../tools/feed-entry.sh" test "$platform" 99.0.1 "$work/feeds/shell/test/99.0.1/QuickDC-99.0.1$kind" > "$work/entry.json"
+	"$signer" "$work/entry.json" "$tests/updates/test.seed" > "$work/shell.json"
+fi
+mv "$work/shell.json" "$work/feeds/shell/test/$platform.json"
 
 exec "$tests/scenario.sh" 0 - "$qdc" --free-port HTTP -D FEEDS="$work/feeds" --quiet "$tests/update.qdc"

@@ -18,6 +18,11 @@ update
 wait UpdateReady version=99.0.0
 expect-served ${HTTP} 3
 
+# A feed signed by tools/sign-feed.sh, as the publishing step signs them.
+set application Updates Feed http://127.0.0.1:${HTTP}/shell
+update
+wait UpdateReady version=99.0.1 timeout=30s
+
 set application Updates Feed http://127.0.0.1:${HTTP}/old
 update
 wait UpdateCurrent offered=0.0.1
