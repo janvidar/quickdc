@@ -16,7 +16,7 @@ struct ChannelKey {
 
 constexpr ChannelKey KEYS[] = {
 	{"stable",  ""},
-	{"nightly", ""},
+	{"nightly", "180aae563270cae4d298d205bcfea817a083d8369ea479123aa5d8590ef9611b"},
 	{"test",    "53cc16307681b1159f0c1e1eea3061cf0ac68a67b97e5c1582c965f6ccc879c1"},
 };
 

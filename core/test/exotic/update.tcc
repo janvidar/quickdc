@@ -123,7 +123,8 @@ EXO_TEST(update_any_field_changed_breaks_the_signature,
 
 EXO_TEST(update_channels_without_a_key_have_none,
 {
-	return !QuickDC::Update::channelKey("no-such-channel") && QuickDC::Update::channelKey("test");
+	return !QuickDC::Update::channelKey("no-such-channel") && QuickDC::Update::channelKey("test")
+		&& QuickDC::Update::channelKey("nightly");
 });
 
 EXO_TEST(update_a_malformed_feed_is_refused,
