@@ -3,6 +3,7 @@
  * See the file "COPYING" for licensing details.
  */
 
+#include "network/webproxy.h"
 #include "network/hubdirectory.h"
 #include "network/hublist.h"
 #include "config/preferences.h"
@@ -41,7 +42,7 @@ class QuickDC::HubDirectory::Fetch final : public QuickDC::HubListListener {
 				EventHubListFailure("it is not an address a hublist can be fetched from");
 				return;
 			}
-			list.download(parsed);
+			list.download(parsed, webProxy(owner.config));
 		}
 
 		void EventHubList(const std::vector<QuickDC::HubListEntry>& hubs) override

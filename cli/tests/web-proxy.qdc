@@ -1,0 +1,49 @@
+# The web proxy: a hub list fetched through it, and nothing sent direct where the
+# proxy is unusable, is not there, or may not be asked. ${HTTP} plays the proxy,
+# and is also the server a request gone direct would reach, so a count that does
+# not move is one that did not.
+
+preset application Hublists Total 1
+preset application Hublists "List 0" http://lists.invalid/one.xml
+preset application Network "Web proxy" http://127.0.0.1:${HTTP}
+
+serve ${HTTP} ${LISTS}
+
+# A name that does not resolve, so it can only have come through the proxy.
+hublist-refresh force
+wait HubListSources sources.0.hubs=3 sources.0.error= timeout=30s
+expect-served ${HTTP} 1
+
+# Not a proxy address: refused rather than taken for no proxy.
+set application Network "Web proxy" 127.0.0.1:${HTTP}
+hublist-add http://127.0.0.1:${HTTP}/two.xml
+hublist-refresh force
+wait HubListSources "sources.1.error=the web proxy in the settings is not a proxy address" timeout=30s
+set application Updates Channel test
+set application Updates Feed http://127.0.0.1:${HTTP}
+update
+wait UpdateFailed why=Unreachable "reason=the web proxy in the settings is not a proxy address"
+expect-served ${HTTP} 1
+
+# A proxy nobody answers for, of either kind.
+set application Network "Web proxy" http://127.0.0.1:${CLOSED}
+hublist-refresh force
+wait HubListSources sources.0.error!= sources.0.fetching=false sources.1.error!= sources.1.fetching=false timeout=30s
+update
+wait UpdateFailed why=Unreachable timeout=30s
+set application Network "Web proxy" socks5://127.0.0.1:${CLOSED}
+update
+wait UpdateFailed why=Unreachable timeout=30s
+expect-served ${HTTP} 1
+
+# The proxy is there, but may not be asked for this computer's own addresses.
+set application Network "Web proxy" http://127.0.0.1:${HTTP}
+update
+wait UpdateFailed why=Unreachable timeout=30s
+expect-served ${HTTP} 1
+
+# And with no proxy, the same list is fetched directly.
+set application Network "Web proxy" ""
+hublist-refresh force
+wait HubListSources sources.1.hubs!=0 sources.1.error= timeout=30s
+expect-served ${HTTP} 2

@@ -12,6 +12,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -117,8 +118,12 @@ class HubList final : private Samurai::IO::Net::HTTP::RequestEventHandler
 		 * The listener hears back exactly once per call, and may hear back
 		 * before this returns: a URL we cannot fetch is refused here rather
 		 * than after a round trip.
+		 *
+		 * @param proxy webProxy()'s answer: the proxy to use, or nothing where
+		 *              the setting is unusable, which fails the download.
 		 */
-		void download(const Samurai::IO::Net::URL& url);
+		void download(const Samurai::IO::Net::URL& url,
+		              const std::optional<Samurai::IO::Net::ProxySettings>& proxy);
 
 		/** Abandon the download. The listener hears nothing further. */
 		void cancel();

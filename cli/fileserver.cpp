@@ -6,6 +6,7 @@
 #include "fileserver.h"
 #include "sockets.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <fstream>
@@ -122,6 +123,13 @@ void QuickDC::Cli::FileServer::answer(int client)
 
 	std::string path = request.substr(4, request.find(' ', 4) - 4);
 	path = path.substr(0, path.find_first_of("?#"));
+
+	/* The whole URL is what a proxy is asked for, and this plays one: whatever
+	   host it names, the file is served from here. */
+	if (path.compare(0, 7, "http://") == 0)
+	{
+		path = path.substr(std::min(path.find('/', 7), path.size()));
+	}
 
 	if (path.empty() || path[0] != '/' || path.find("..") != std::string::npos)
 	{

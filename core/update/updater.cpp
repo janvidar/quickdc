@@ -10,6 +10,7 @@
 
 #include "config/preferences.h"
 #include "config/settings.h"
+#include "network/webproxy.h"
 
 #include <samurai/crypto/digest/sha.h>
 #include <samurai/io/net/url.h>
@@ -187,9 +188,16 @@ void QuickDC::Update::Updater::begin(bool asked)
 	fetch(fetchOptions(false), parsed);
 }
 
-void QuickDC::Update::Updater::fetch(const Samurai::IO::Net::HTTP::Client::Options& options,
+void QuickDC::Update::Updater::fetch(Samurai::IO::Net::HTTP::Client::Options options,
                                      const Samurai::IO::Net::URL& url)
 {
+	options.proxy = webProxy(config);
+	if (!options.proxy)
+	{
+		fail(Why::Unreachable, QUICKDC_WEBPROXY_UNUSABLE);
+		return;
+	}
+
 	/* Kept alive a while: the package is asked for from inside the feed's callback. */
 	retiredClient = std::move(client);
 	client = std::make_unique<Samurai::IO::Net::HTTP::Client>(

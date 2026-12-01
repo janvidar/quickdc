@@ -69,7 +69,7 @@ class Updater final : private Samurai::IO::Net::HTTP::RequestEventHandler,
 		void fail(Api::Events::UpdateFailed::Why why, std::string reason);
 		void finish();
 		void schedule(std::chrono::milliseconds after);
-		void fetch(const Samurai::IO::Net::HTTP::Client::Options& options, const Samurai::IO::Net::URL& url);
+		void fetch(Samurai::IO::Net::HTTP::Client::Options options, const Samurai::IO::Net::URL& url);
 
 		/** Whether 'url' may be fetched for 'channel': https, or a test channel on the loopback. */
 		bool allowed(const std::string& url) const;

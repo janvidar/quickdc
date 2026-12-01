@@ -1,0 +1,30 @@
+/*
+ * Copyright (C) 2026 Jan Vidar Krey, janvidar@extatic.org
+ * See the file "COPYING" for licensing details.
+ */
+
+#include "network/webproxy.h"
+
+#include "config/preferences.h"
+#include "config/settings.h"
+
+std::optional<Samurai::IO::Net::ProxySettings> QuickDC::parseWebProxy(const std::string& text)
+{
+	using Samurai::IO::Net::ProxySettings;
+
+	const size_t first = text.find_first_not_of(" \t\r\n");
+	if (first == std::string::npos) return ProxySettings();
+	const std::string spec = text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
+
+	/* Samurai reads a bare host:port as SOCKS5, where most people mean HTTP. */
+	if (spec.find("://") == std::string::npos) return std::nullopt;
+
+	const ProxySettings proxy = ProxySettings::fromString(spec);
+	if (!proxy.isEnabled()) return std::nullopt;
+	return proxy;
+}
+
+std::optional<Samurai::IO::Net::ProxySettings> QuickDC::webProxy(const Preferences& config)
+{
+	return parseWebProxy(Settings::read(config, Settings::WebProxy));
+}

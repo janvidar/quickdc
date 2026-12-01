@@ -114,6 +114,8 @@ inline constexpr Text   Address                 {"Network", "Address", "0.0.0.0"
 inline constexpr Flag   ActiveMode              {"Network", "Active mode", false};
 inline constexpr Flag   ForceActiveMode         {"Network", "Force active mode", false};
 inline constexpr Flag   UseUpnp                 {"Network", "UseUPnP", false};
+/** For web requests only; see network/webproxy.h. */
+inline constexpr Text   WebProxy                {"Network", "Web proxy", ""};
 inline constexpr Text   ReachabilityServer      {"Network", "Reachability server", ""};
 /** How much of getting connected is worked out; see api/networkmode.h. Absent until settled. */
 inline constexpr Text   ConnectionMode          {"Network", "Mode", ""};

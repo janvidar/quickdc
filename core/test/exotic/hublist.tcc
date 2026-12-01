@@ -243,7 +243,7 @@ class Fetch
 			const std::string address = std::string(scheme) + "://127.0.0.1:"
 				+ std::to_string(server.port()) + "/hublist.xml";
 
-			hublist.download(Samurai::IO::Net::URL(address));
+			hublist.download(Samurai::IO::Net::URL(address), Samurai::IO::Net::ProxySettings());
 
 			answered = pump([&] { server.step(); return listener.answers != 0; });
 		}
@@ -798,7 +798,7 @@ EXO_TEST(hublist_a_cancelled_download_reports_nothing,
 		const std::string address =
 			"http://127.0.0.1:" + std::to_string(server.port()) + "/hublist.xml";
 
-		hublist.download(Samurai::IO::Net::URL(address));
+		hublist.download(Samurai::IO::Net::URL(address), Samurai::IO::Net::ProxySettings());
 		hublist.cancel();
 
 		pump([] { return false; }, 200);

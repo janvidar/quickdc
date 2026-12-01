@@ -5,6 +5,7 @@
 
 #include "quickdc.h"
 #include "network/hublist.h"
+#include "network/webproxy.h"
 #include <samurai/io/xml.h>
 
 #include <samurai/io/buffer.h>
@@ -268,13 +269,24 @@ void QuickDC::HubList::cancel()
 }
 
 
-void QuickDC::HubList::download(const Samurai::IO::Net::URL& url)
+void QuickDC::HubList::download(const Samurai::IO::Net::URL& url,
+                                const std::optional<Samurai::IO::Net::ProxySettings>& proxy)
 {
 	if (client.isBusy())
 	{
 		fail("a hublist is already being downloaded");
 		return;
 	}
+
+	if (!proxy)
+	{
+		fail(QUICKDC_WEBPROXY_UNUSABLE);
+		return;
+	}
+
+	Samurai::IO::Net::HTTP::Client::Options options = hublistOptions();
+	options.proxy = *proxy;
+	client.setOptions(options);
 
 	QDBG("Downloading the hublist at %s", url.toString().c_str());
 	client.get(url);

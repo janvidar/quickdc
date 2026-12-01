@@ -17,6 +17,7 @@
 #include "config/preferences.h"
 #include "config/settings.h"
 #include "network/dropcheck.h"
+#include "network/webproxy.h"
 #include "network/hublist.h"
 #include "api/hub.h"
 #include "chat/archive.h"
@@ -75,7 +76,8 @@ class QuickDC::Api::Service::HubListFetch final : public QuickDC::HubListListene
 				return;
 			}
 
-			list.download(parsed);
+			list.download(parsed, owner.core.config ? webProxy(*owner.core.config)
+			                                        : Samurai::IO::Net::ProxySettings());
 		}
 
 		void EventHubList(const std::vector<QuickDC::HubListEntry>& hubs) override

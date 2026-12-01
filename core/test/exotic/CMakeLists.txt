@@ -88,6 +88,7 @@ set(QUICKDC_EXOTIC_TESTS
     settingskeeper.tcc
     install.tcc
     update.tcc
+    webproxy.tcc
     networkwatch.tcc)
 
 foreach(input IN LISTS QUICKDC_EXOTIC_TESTS)
