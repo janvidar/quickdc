@@ -157,6 +157,14 @@ target_compile_definitions(quickdc PRIVATE ZLIB BZIP2)
 set(QUICKDC_UPDATE_CHANNEL "" CACHE STRING "The update channel this build follows (stable, nightly, or empty)")
 target_compile_definitions(quickdc PRIVATE QUICKDC_UPDATE_CHANNEL="${QUICKDC_UPDATE_CHANNEL}")
 
+# A channel's feeds are signed with ML-DSA-87 as well (update/keys.cpp), which only
+# OpenSSL 3.5 or newer can check: a package built with anything older would refuse
+# every update once its channel has that key. LibreSSL reports itself as 2.0.0.
+if(QUICKDC_UPDATE_CHANNEL AND OPENSSL_VERSION VERSION_LESS 3.5)
+    message(FATAL_ERROR "A build for the ${QUICKDC_UPDATE_CHANNEL} channel needs OpenSSL 3.5 or newer, "
+        "for ML-DSA-87 update signatures; this is OpenSSL ${OPENSSL_VERSION}.")
+endif()
+
 # PUBLIC so the security test can assert whichever behaviour it was built with,
 # rather than only the default one.
 if(QUICKDC_ALLOW_LOOPBACK_AUTH)
