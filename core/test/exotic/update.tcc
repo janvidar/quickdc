@@ -8,7 +8,9 @@
 #include "update/version.h"
 
 #include <samurai/crypto/ed25519.h>
+#include <samurai/crypto/mldsa.h>
 
+#include <optional>
 #include <string>
 
 using QuickDC::Update::Feed;
@@ -26,6 +28,17 @@ bool newer(const char* offered, const char* running)
 
 /* The test channel's seed, as committed in cli/tests/updates/test.seed. */
 const char* const TEST_SEED = "ee3127d1cd9b92374624bb6428c19f2027899b8af0d2db140507786d10dc0be2";
+
+/* And its ML-DSA-87 seed, cli/tests/updates/test-mldsa.seed; other-mldsa.seed is no channel's. */
+const char* const TEST_MLDSA_SEED = "dbd35016989e9e9ec1b0f9eaf1be2636a7d287ee7d7080f49aa2eb944cf3c84d";
+const char* const OTHER_MLDSA_SEED = "7238315cb1db31eb227d5b98d2b0b6bb865bb47a639e9ca23e391d893a7c2aef";
+
+std::optional<Samurai::Crypto::MlDsa87Signature> mldsaSignature(const char* seedHex, const Feed& feed)
+{
+	Samurai::Crypto::MlDsa87Seed seed {};
+	QuickDC::Update::fromHex(seedHex, seed.data(), seed.size());
+	return Samurai::Crypto::mlDsa87Sign(seed, QuickDC::Update::signedText(feed));
+}
 
 Feed sampleFeed()
 {
@@ -45,10 +58,19 @@ Feed signedFeed()
 	Samurai::Crypto::Ed25519Seed seed {};
 	QuickDC::Update::fromHex(TEST_SEED, seed.data(), seed.size());
 	feed.signature = *Samurai::Crypto::ed25519Sign(seed, QuickDC::Update::signedText(feed));
+	feed.mldsa = mldsaSignature(TEST_MLDSA_SEED, feed);
 	return feed;
 }
 
+QuickDC::Update::ChannelKeys testKeys()
+{
+	return *QuickDC::Update::channelKeys("test");
 }
+
+}
+
+#define UPDATE_MLDSA_NEEDED() \
+	do { if (!Samurai::Crypto::mlDsa87Available()) EXO_SKIP("the TLS library has no ML-DSA"); } while (0)
 
 EXO_TEST(update_versions_of_each_kind_are_read,
 {
@@ -92,23 +114,26 @@ EXO_TEST(update_the_same_version_is_not_newer,
 
 EXO_TEST(update_a_signed_feed_verifies_and_reads_back,
 {
+	UPDATE_MLDSA_NEEDED();
 	const Feed feed = signedFeed();
-	const auto key = QuickDC::Update::channelKey("test");
-	EXO_ASSERT(key);
-	EXO_ASSERT(QuickDC::Update::verifyFeed(feed, *key));
+	const auto keys = testKeys();
+	EXO_ASSERT(feed.mldsa && keys.mldsa);
+	EXO_ASSERT(QuickDC::Update::verifyFeed(feed, keys));
 
 	std::string why;
 	const auto parsed = QuickDC::Update::parseFeed(QuickDC::Update::feedJson(feed), why);
-	EXO_ASSERT(parsed);
-	EXO_ASSERT(QuickDC::Update::verifyFeed(*parsed, *key));
-	return parsed->version == feed.version && parsed->size == feed.size && parsed->url == feed.url;
+	EXO_ASSERT(parsed && parsed->mldsa);
+	EXO_ASSERT(QuickDC::Update::verifyFeed(*parsed, keys));
+	return parsed->version == feed.version && parsed->size == feed.size && parsed->url == feed.url
+		&& *parsed->mldsa == *feed.mldsa;
 });
 
 EXO_TEST(update_any_field_changed_breaks_the_signature,
 {
-	const auto key = *QuickDC::Update::channelKey("test");
+	UPDATE_MLDSA_NEEDED();
+	const auto keys = testKeys();
 	const Feed good = signedFeed();
-	Feed changed[7] = {good, good, good, good, good, good, good};
+	Feed changed[8] = {good, good, good, good, good, good, good, good};
 	changed[0].channel = "stable";
 	changed[1].platform = "windows-x86_64";
 	changed[2].version = "9.9.9";
@@ -116,16 +141,60 @@ EXO_TEST(update_any_field_changed_breaks_the_signature,
 	changed[4].size += 1;
 	changed[5].sha256[0] = 'b';
 	changed[6].signature[0] ^= 1;
+	(*changed[7].mldsa)[0] ^= 1;
 	for (const Feed& feed : changed)
-		if (QuickDC::Update::verifyFeed(feed, key)) return false;
-	return true;
+		if (QuickDC::Update::verifyFeed(feed, keys)) return false;
+	return QuickDC::Update::verifyFeed(good, keys);
+});
+
+EXO_TEST(update_a_feed_without_its_mldsa_signature_does_not_verify_where_the_channel_has_one,
+{
+	Feed feed = signedFeed();
+	feed.mldsa.reset();
+	return testKeys().mldsa && !QuickDC::Update::verifyFeed(feed, testKeys());
+});
+
+EXO_TEST(update_an_mldsa_signature_by_another_key_does_not_verify,
+{
+	UPDATE_MLDSA_NEEDED();
+	Feed feed = signedFeed();
+	feed.mldsa = mldsaSignature(OTHER_MLDSA_SEED, feed);
+	return feed.mldsa && !QuickDC::Update::verifyFeed(feed, testKeys());
+});
+
+EXO_TEST(update_a_channel_without_an_mldsa_key_needs_only_ed25519,
+{
+	/* As the nightly and stable channels are until they have one, and as builds before ML-DSA read every feed. */
+	auto keys = testKeys();
+	keys.mldsa.reset();
+	Feed feed = signedFeed();
+	feed.mldsa.reset();
+	return QuickDC::Update::verifyFeed(feed, keys);
+});
+
+EXO_TEST(update_a_feed_with_both_signatures_fits_what_older_builds_read,
+{
+	UPDATE_MLDSA_NEEDED();
+	Feed feed = signedFeed();
+	feed.url = std::string(200, 'u');
+	return QuickDC::Update::feedJson(feed).size() < 16 * 1024;
+});
+
+EXO_TEST(update_a_feed_without_an_mldsa_signature_still_reads,
+{
+	Feed feed = signedFeed();
+	feed.mldsa.reset();
+	std::string why;
+	const auto parsed = QuickDC::Update::parseFeed(QuickDC::Update::feedJson(feed), why);
+	return parsed && !parsed->mldsa && parsed->signature == feed.signature;
 });
 
 EXO_TEST(update_channels_without_a_key_have_none,
 {
-	return !QuickDC::Update::channelKey("no-such-channel") && QuickDC::Update::channelKey("test")
-		&& QuickDC::Update::channelKey("nightly") && QuickDC::Update::channelKey("stable")
-		&& *QuickDC::Update::channelKey("nightly") != *QuickDC::Update::channelKey("stable");
+	const auto nightly = QuickDC::Update::channelKeys("nightly");
+	const auto stable = QuickDC::Update::channelKeys("stable");
+	return !QuickDC::Update::channelKeys("no-such-channel") && QuickDC::Update::channelKeys("test")
+		&& testKeys().mldsa && nightly && stable && nightly->ed25519 != stable->ed25519;
 });
 
 EXO_TEST(update_a_malformed_feed_is_refused,
@@ -150,6 +219,7 @@ EXO_TEST(update_a_malformed_feed_is_refused,
 		without(std::string(64, 'a'), std::string(64, 'A')),
 		without("\"channel\": \"test\"", "\"channel\": \"\""),
 		without("linux-x86_64", "linux\\nplatform windows"),
+		without("\"signature\": \"", "\"mldsa87\": \"abcd\",\n  \"signature\": \""),
 		std::string(QUICKDC_UPDATE_MAX_FEED + 1, ' ')})
 	{
 		if (QuickDC::Update::parseFeed(bad, why)) return false;

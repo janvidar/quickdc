@@ -4,6 +4,7 @@
  */
 
 #include "update/feed.h"
+#include "update/keys.h"
 
 #include <samurai/io/json.h>
 
@@ -120,6 +121,16 @@ std::optional<QuickDC::Update::Feed> QuickDC::Update::parseFeed(std::string_view
 		return std::nullopt;
 	}
 
+	const std::string mldsa = root.findString("mldsa87");
+	if (!mldsa.empty())
+	{
+		feed.mldsa.emplace();
+		if (!fromHex(mldsa, feed.mldsa->data(), feed.mldsa->size()))
+		{
+			why = "the feed's ML-DSA-87 signature is not 9254 lowercase hex digits";
+			return std::nullopt;
+		}
+	}
 	if (!size || *size <= 0 || static_cast<uint64_t>(*size) > QUICKDC_UPDATE_MAX_PACKAGE)
 	{
 		why = "the feed names no size, or one no package has";
@@ -140,9 +151,12 @@ std::string QuickDC::Update::signedText(const Feed& feed)
 		"sha256 " + feed.sha256 + "\n";
 }
 
-bool QuickDC::Update::verifyFeed(const Feed& feed, const Samurai::Crypto::Ed25519PublicKey& key)
+bool QuickDC::Update::verifyFeed(const Feed& feed, const ChannelKeys& keys)
 {
-	return Samurai::Crypto::ed25519Verify(key, signedText(feed), feed.signature);
+	const std::string text = signedText(feed);
+	if (!Samurai::Crypto::ed25519Verify(keys.ed25519, text, feed.signature)) return false;
+	if (!keys.mldsa) return true;
+	return feed.mldsa && Samurai::Crypto::mlDsa87Verify(*keys.mldsa, text, *feed.mldsa);
 }
 
 std::string QuickDC::Update::feedJson(const Feed& feed)
@@ -155,6 +169,7 @@ std::string QuickDC::Update::feedJson(const Feed& feed)
 		"  \"url\": " + jsonString(feed.url) + ",\n"
 		"  \"size\": " + std::to_string(feed.size) + ",\n"
 		"  \"sha256\": " + jsonString(feed.sha256) + ",\n"
-		"  \"signature\": \"" + toHex(feed.signature.data(), feed.signature.size()) + "\"\n"
-		"}\n";
+		"  \"signature\": \"" + toHex(feed.signature.data(), feed.signature.size()) + "\""
+		+ (feed.mldsa ? ",\n  \"mldsa87\": \"" + toHex(feed.mldsa->data(), feed.mldsa->size()) + "\"" : std::string())
+		+ "\n}\n";
 }

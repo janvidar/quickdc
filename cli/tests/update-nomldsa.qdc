@@ -1,0 +1,17 @@
+# The updater in a build whose TLS library has no ML-DSA (OpenSSL before 3.5): the
+# test channel's feeds are signed with ML-DSA-87 as well, which such a build cannot
+# check, so even a feed signed as it should be is refused. Feeds are built by
+# update.sh, which runs this in place of update.qdc there.
+
+preset application Updates Channel test
+preset application Updates Feed http://127.0.0.1:${HTTP}/good
+
+serve ${HTTP} ${FEEDS}
+
+update
+wait UpdateFailed why=BadSignature
+expect-served ${HTTP} 1
+
+set application Updates Feed http://127.0.0.1:${HTTP}/unsigned-mldsa
+update
+wait UpdateFailed why=BadSignature

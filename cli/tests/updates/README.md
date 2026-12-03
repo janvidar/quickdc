@@ -5,7 +5,10 @@
 and the core accepts that channel only from a feed on the loopback, which only
 something already running on the machine can serve.
 
-`other.seed` belongs to no channel. A feed signed with it is what a feed with a
-forged signature looks like.
+`test-mldsa.seed` is the same channel's ML-DSA-87 key, which its feeds are signed
+with as well.
+
+`other.seed` and `other-mldsa.seed` belong to no channel. A feed signed with either
+is what a feed with a forged signature looks like.
 
 Neither is ever used for a real channel.

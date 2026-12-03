@@ -1,7 +1,8 @@
 # The updater: a newer version fetched, checked and kept; asked again, it is
 # already in hand; nothing newer said as such; a forged signature, a package that
 # is not what the feed signed for, a feed for another channel and a package
-# outside the feed's directory each refused; and nothing asked once updates are
+# outside the feed's directory each refused, and so a feed without its ML-DSA-87
+# signature or with another key's; and nothing asked once updates are
 # turned off. Feeds are built by update.sh, signed with the test key.
 
 preset application Updates Channel test
@@ -28,6 +29,16 @@ update
 wait UpdateCurrent offered=0.0.1
 
 set application Updates Feed http://127.0.0.1:${HTTP}/forged
+update
+wait UpdateFailed why=BadSignature
+
+# The test channel has an ML-DSA-87 key, so a feed signed with Ed25519 alone is not
+# enough, nor one whose ML-DSA-87 signature is another key's.
+set application Updates Feed http://127.0.0.1:${HTTP}/unsigned-mldsa
+update
+wait UpdateFailed why=BadSignature
+
+set application Updates Feed http://127.0.0.1:${HTTP}/forged-mldsa
 update
 wait UpdateFailed why=BadSignature
 

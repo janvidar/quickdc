@@ -7,6 +7,7 @@
 #define HAVE_QUICKDC_UPDATE_FEED_H
 
 #include <samurai/crypto/ed25519.h>
+#include <samurai/crypto/mldsa.h>
 
 #include <cstdint>
 #include <optional>
@@ -16,8 +17,11 @@
 /** The largest package a feed may name: well above the 75 MB the largest is now. */
 constexpr uint64_t QUICKDC_UPDATE_MAX_PACKAGE = 512ull * 1024 * 1024;
 
-/** The largest feed document read. */
-constexpr size_t QUICKDC_UPDATE_MAX_FEED = 16 * 1024;
+/**
+ * The largest feed document read. Builds before ML-DSA read 16 KB at most, and a
+ * feed with both signatures is about 10 KB.
+ */
+constexpr size_t QUICKDC_UPDATE_MAX_FEED = 32 * 1024;
 
 namespace QuickDC {
 namespace Update {
@@ -32,7 +36,11 @@ struct Feed {
 	/** Lowercase hex, 64 digits. */
 	std::string sha256;
 	Samurai::Crypto::Ed25519Signature signature {};
+	/** "mldsa87", over the same text; builds before it ignore the field. */
+	std::optional<Samurai::Crypto::MlDsa87Signature> mldsa;
 };
+
+struct ChannelKeys;
 
 /** The feed in 'json', or nothing with 'why' saying what is wrong with it. Not verified. */
 std::optional<Feed> parseFeed(std::string_view json, std::string& why);
@@ -40,8 +48,8 @@ std::optional<Feed> parseFeed(std::string_view json, std::string& why);
 /** What the signature covers. */
 std::string signedText(const Feed& feed);
 
-/** Whether 'key' signed this feed, as it stands. */
-bool verifyFeed(const Feed& feed, const Samurai::Crypto::Ed25519PublicKey& key);
+/** Whether 'keys' signed this feed, as it stands: both of them, where the channel has an ML-DSA key. */
+bool verifyFeed(const Feed& feed, const ChannelKeys& keys);
 
 /** The feed as a document again, signature included: what a signing tool writes. */
 std::string feedJson(const Feed& feed);

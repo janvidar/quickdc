@@ -158,7 +158,7 @@ void QuickDC::Update::Updater::begin(bool asked)
 		return;
 	}
 
-	if (!channelKey(channel))
+	if (!channelKeys(channel))
 	{
 		fail(Why::NoKey, "the " + channel + " channel has no key to check a feed with");
 		return;
@@ -268,10 +268,20 @@ void QuickDC::Update::Updater::feedArrived(const std::string& body)
 	}
 
 	/* Verified before anything in it is believed, the channel and platform included. */
-	const std::optional<Samurai::Crypto::Ed25519PublicKey> key = channelKey(channel);
-	if (!key || !verifyFeed(*feed, *key))
+	const std::optional<ChannelKeys> keys = channelKeys(channel);
+	if (keys && keys->mldsa && !feed->mldsa)
 	{
-		fail(Why::BadSignature, "the feed's signature does not verify against the " + channel + " key");
+		fail(Why::BadSignature, "the feed has no ML-DSA-87 signature, which every " + channel + " feed needs");
+		return;
+	}
+	if (keys && keys->mldsa && !Samurai::Crypto::mlDsa87Available())
+	{
+		fail(Why::BadSignature, "the " + channel + " channel's feeds are signed with ML-DSA-87, which this build cannot check");
+		return;
+	}
+	if (!keys || !verifyFeed(*feed, *keys))
+	{
+		fail(Why::BadSignature, "the feed's signatures do not verify against the " + channel + " keys");
 		return;
 	}
 
