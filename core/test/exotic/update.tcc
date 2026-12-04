@@ -194,7 +194,8 @@ EXO_TEST(update_channels_without_a_key_have_none,
 	const auto nightly = QuickDC::Update::channelKeys("nightly");
 	const auto stable = QuickDC::Update::channelKeys("stable");
 	return !QuickDC::Update::channelKeys("no-such-channel") && QuickDC::Update::channelKeys("test")
-		&& testKeys().mldsa && nightly && stable && nightly->ed25519 != stable->ed25519;
+		&& testKeys().mldsa && nightly && stable && nightly->ed25519 != stable->ed25519
+		&& nightly->mldsa && stable->mldsa && *nightly->mldsa != *stable->mldsa;
 });
 
 EXO_TEST(update_a_malformed_feed_is_refused,

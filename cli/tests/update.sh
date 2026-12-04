@@ -77,6 +77,7 @@ platform=$(sed -n 's/.*"platform": "\([^"]*\)".*/\1/p' "$work/shell.json")
 if [ -n "$mldsa" ] && openssl genpkey -algorithm ML-DSA-87 -out /dev/null >/dev/null 2>&1; then
 	"$tests/../../tools/feed-entry.sh" test "$platform" 99.0.1 "$work/feeds/shell/test/99.0.1/QuickDC-99.0.1$kind" > "$work/entry.json"
 	"$signer" "$work/entry.json" "$tests/updates/test.seed" "$tests/updates/test-mldsa.seed" > "$work/shell.json"
+	"$tests/../../tools/verify-feed.sh" "$work/shell.json" test "$tests/../../core/update/keys.cpp"
 	echo "update.sh: the shell case is signed by sign-feed.sh"
 fi
 mv "$work/shell.json" "$work/feeds/shell/test/$platform.json"
