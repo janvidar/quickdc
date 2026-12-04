@@ -152,6 +152,7 @@ class HubSession
 		void disconnect() override;
 		bool isLoggedIn() const override;
 		bool isSecure() const override;
+		std::optional<Samurai::IO::Net::TlsFactory::Negotiated> negotiated() const override;
 		
 		void send(DC::Command* cmd, bool more = false);
 		

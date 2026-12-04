@@ -887,6 +887,11 @@ bool DC::HubSession::isSecure() const
 	return socket && socket->isSecure();
 }
 
+std::optional<Samurai::IO::Net::TlsFactory::Negotiated> DC::HubSession::negotiated() const
+{
+	return socket ? socket->TLSgetNegotiated() : std::nullopt;
+}
+
 void DC::HubSession::EventSearchReply(QuickDC::Share::SearchReply* reply)
 {
 	(void) reply;

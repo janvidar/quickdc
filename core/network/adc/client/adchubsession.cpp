@@ -682,6 +682,11 @@ bool ADC::HubSession::isSecure() const
 	return socket && socket->isSecure();
 }
 
+std::optional<Samurai::IO::Net::TlsFactory::Negotiated> ADC::HubSession::negotiated() const
+{
+	return socket ? socket->TLSgetNegotiated() : std::nullopt;
+}
+
 
 void ADC::HubSession::EventUserJoin(const char* nick)
 {

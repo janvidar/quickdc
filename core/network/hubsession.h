@@ -8,6 +8,9 @@
 
 /* Named below, and this header is otherwise reached only through others that
    happen to have included them first. */
+#include <samurai/io/net/tlsfactory.h>
+
+#include <optional>
 #include <stdint.h>
 #include <string>
 #include <time.h>
@@ -169,6 +172,9 @@ class HubSession {
 		 * the last thing said about a secured connection is "connected".
 		 */
 		 virtual bool isSecure() const = 0;
+
+		/** What TLS on the connection settled on; nothing unless isSecure(). */
+		virtual std::optional<Samurai::IO::Net::TlsFactory::Negotiated> negotiated() const = 0;
 
 		/**
 		 * Returns true if the hub has agreed to carry markdown chat messages.

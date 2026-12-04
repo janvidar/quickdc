@@ -799,7 +799,14 @@ struct Fields {
 
 	Out operator()(const Ev::HubNetStatus& e) const
 	{
-		return {"HubNetStatus", {{"hub", hub(e.hub)}, {"status", name(e.status)}, {"secure", e.secure}}};
+		Object fields{{"hub", hub(e.hub)}, {"status", name(e.status)}, {"secure", e.secure}};
+		if (!e.tlsCipher.empty())
+		{
+			fields.push_back({"tlsVersion", e.tlsVersion});
+			fields.push_back({"tlsCipher", e.tlsCipher});
+			fields.push_back({"tlsGroup", e.tlsGroup});
+		}
+		return {"HubNetStatus", fields};
 	}
 
 	Out operator()(const Ev::HubReconnectScheduled& e) const

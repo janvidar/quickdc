@@ -222,6 +222,7 @@ class RecordingHubSession : public QuickDC::HubSession
 		void onSearchResult(QuickDC::Share::SearchResult*) override { }
 		bool isLoggedIn() const override { return true; }
 		bool isSecure() const override { return false; }
+		std::optional<Samurai::IO::Net::TlsFactory::Negotiated> negotiated() const override { return std::nullopt; }
 };
 
 /*

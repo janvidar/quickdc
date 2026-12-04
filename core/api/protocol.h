@@ -940,6 +940,11 @@ struct HubNetStatus {
 	NetStatus status = NetStatus::Invalid;
 	/** Whether the connection is encrypted, as of this change. */
 	bool secure = false;
+	/** What its TLS settled on, in OpenSSL's names; empty unless secure. */
+	std::string tlsVersion;
+	std::string tlsCipher;
+	/** The key exchange, e.g. X25519MLKEM768; empty where the TLS library does not say. */
+	std::string tlsGroup;
 };
 
 struct HubReconnectScheduled { HubHandle hub = 0; int seconds = 0; };

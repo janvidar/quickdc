@@ -379,7 +379,17 @@ class QuickDC::Api::Service::HubSession final : public QuickDC::Hub, public Quic
 
 		void EventNetStatus(enum StatusNetwork netstate) override
 		{
-			owner.publish(Events::HubNetStatus{handle, converted(netstate), isSecure()});
+			Events::HubNetStatus status;
+			status.hub = handle;
+			status.status = converted(netstate);
+			status.secure = isSecure();
+			if (const auto tls = negotiated())
+			{
+				status.tlsVersion = tls->version;
+				status.tlsCipher = tls->cipher;
+				status.tlsGroup = tls->group;
+			}
+			owner.publish(status);
 
 			const bool up = netstate == NetConnected || netstate == NetTlsConnected;
 			if (up && !silence)

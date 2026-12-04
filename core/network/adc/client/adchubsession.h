@@ -392,6 +392,7 @@ class HubSession :
 		virtual void disconnect() override;
 		virtual bool isLoggedIn() const override;
 		virtual bool isSecure() const override;
+		std::optional<Samurai::IO::Net::TlsFactory::Negotiated> negotiated() const override;
 		virtual bool supportsRichText() const override;
 		bool supportsBulletins() const override { return supports(ADC_EXT_BULLETIN); }
 

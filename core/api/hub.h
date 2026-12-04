@@ -543,6 +543,9 @@ class Hub
 		 */
 		bool isSecure() const;
 
+		/** What TLS to this hub settled on, right now; nothing unless isSecure(). */
+		std::optional<Samurai::IO::Net::TlsFactory::Negotiated> negotiated() const;
+
 		/**
 		 * Whether this hub has agreed to carry markdown.
 		 *

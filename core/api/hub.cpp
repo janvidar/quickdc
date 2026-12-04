@@ -306,6 +306,11 @@ bool QuickDC::Hub::isSecure() const
 	return session && session->isSecure();
 }
 
+std::optional<Samurai::IO::Net::TlsFactory::Negotiated> QuickDC::Hub::negotiated() const
+{
+	return session ? session->negotiated() : std::nullopt;
+}
+
 bool QuickDC::Hub::supportsRichText() const
 {
 	return session && session->supportsRichText();
