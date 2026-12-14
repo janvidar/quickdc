@@ -44,22 +44,22 @@ jobs:
         os: [ubuntu-latest, macos-latest]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: quickdc
           fetch-depth: 0
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: janvidar/samurai
           path: samurai
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: janvidar/exotic
           path: exotic
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: janvidar/libdrop-cpp
           path: libdrop-cpp
@@ -117,22 +117,22 @@ jobs:
         os: [ubuntu-latest, macos-latest]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: quickdc
           fetch-depth: 0
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: janvidar/samurai
           path: samurai
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: janvidar/exotic
           path: exotic
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: janvidar/libdrop-cpp
           path: libdrop-cpp
@@ -181,22 +181,22 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: quickdc
           fetch-depth: 0
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: janvidar/samurai
           path: samurai
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: janvidar/exotic
           path: exotic
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: janvidar/libdrop-cpp
           path: libdrop-cpp
@@ -234,22 +234,22 @@ jobs:
     continue-on-error: true
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: quickdc
           fetch-depth: 0
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: janvidar/samurai
           path: samurai
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: janvidar/exotic
           path: exotic
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: janvidar/libdrop-cpp
           path: libdrop-cpp
