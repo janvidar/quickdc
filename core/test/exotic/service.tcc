@@ -436,7 +436,7 @@ EXO_TEST(service_the_hub_directory_is_announced,
 	EXO_ASSERT(running.core->submit(QuickDC::Api::Commands::ResetHubListSources{}));
 	EXO_ASSERT(running.core->submit(QuickDC::Api::Commands::ReportState{7}));
 	EXO_ASSERT(recorder.waitForEvent<Ev::HubListSources>([](const Ev::HubListSources& e) {
-		return e.request == 7 && e.sources.size() == 3 && e.sources[0].url == "https://dchublist.org/hublist.xml.bz2";
+		return e.request == 7 && e.sources.size() == 1 && e.sources[0].url == "https://hublist.uhub.org/hublist.xml.bz2";
 	}));
 	EXO_ASSERT(recorder.waitForEvent<Ev::HubDirectory>([](const Ev::HubDirectory& e) {
 		return e.request == 7 && e.hubs.empty();
@@ -446,25 +446,25 @@ EXO_TEST(service_the_hub_directory_is_announced,
 	EXO_ASSERT(running.core->submit(QuickDC::Api::Commands::AddHubListSource{down}));
 	const std::optional<Ev::HubListSources> failed = recorder.waitForEvent<Ev::HubListSources>(
 		[&](const Ev::HubListSources& e) {
-			return e.sources.size() == 4 && e.sources[3].url == down && !e.sources[3].error.empty();
+			return e.sources.size() == 2 && e.sources[1].url == down && !e.sources[1].error.empty();
 		});
 	EXO_ASSERT(failed.has_value());
-	if (failed) EXO_ASSERT(!failed->sources[3].fetching);
+	if (failed) EXO_ASSERT(!failed->sources[1].fetching);
 
 	std::string stored;
-	running.onCore([&] { stored = running.core->config->peekString("Hublists", "List 3", ""); });
+	running.onCore([&] { stored = running.core->config->peekString("Hublists", "List 1", ""); });
 	EXO_ASSERT(stored == down);
 
 	bool told = false;
 	running.onCore([&] {
 		for (const QuickDC::Api::Event& event : running.core->state())
-			if (const auto* sources = event.as<Ev::HubListSources>()) told = sources->sources.size() == 4;
+			if (const auto* sources = event.as<Ev::HubListSources>()) told = sources->sources.size() == 2;
 	});
 	EXO_ASSERT(told);
 
 	EXO_ASSERT(running.core->submit(QuickDC::Api::Commands::RemoveHubListSource{down}));
 	EXO_ASSERT(recorder.waitForEvent<Ev::HubListSources>([](const Ev::HubListSources& e) {
-		return e.request == 0 && e.sources.size() == 3;
+		return e.request == 0 && e.sources.size() == 1;
 	}));
 
 	running.onCore([&] { subscription.reset(); });

@@ -447,11 +447,11 @@ QuickDC::HubDirectory::~HubDirectory() = default;
 
 std::vector<std::string> QuickDC::HubDirectory::defaultSources()
 {
-	/*
-	 * The lists that have been up for years and are what other clients ship, https
-	 * where the server offers it. Ordered by how well described the lists are rather
-	 * than by size: where two name the same hub, the first one's description is shown.
-	 */
+	return { "https://hublist.uhub.org/hublist.xml.bz2" };
+}
+
+std::vector<std::string> QuickDC::HubDirectory::supersededSources()
+{
 	return {
 		"https://dchublist.org/hublist.xml.bz2",
 		"https://te-home.net/?do=hublist&get=hublist.xml.bz2",
@@ -499,16 +499,30 @@ void QuickDC::HubDirectory::load()
 	if (configured)
 	{
 		const std::vector<std::string> retired = retiredSources();
+		const std::vector<std::string> superseded = supersededSources();
+		const std::vector<std::string> defaults = defaultSources();
+		const auto listed = [&urls](const std::string& url) {
+			return std::find(urls.begin(), urls.end(), url) != urls.end();
+		};
 		stored = std::clamp(config.peekNumber(HUBLISTS_GROUP, TOTAL, 0), 0, SOURCE_LIMIT);
 
 		for (int n = 0; n < stored; ++n)
 		{
 			const std::string url = trimmed(config.peekString(HUBLISTS_GROUP, listKey(n), ""));
-			if (url.empty() || std::find(urls.begin(), urls.end(), url) != urls.end()) continue;
+			if (url.empty() || listed(url)) continue;
 
 			if (std::find(retired.begin(), retired.end(), url) != retired.end())
 			{
 				rewritten = true;
+				continue;
+			}
+
+			/* Where the first of them stood, so a list somebody put ahead of them stays ahead. */
+			if (std::find(superseded.begin(), superseded.end(), url) != superseded.end())
+			{
+				rewritten = true;
+				for (const std::string& replacement : defaults)
+					if (!listed(replacement)) urls.push_back(replacement);
 				continue;
 			}
 			urls.push_back(url);

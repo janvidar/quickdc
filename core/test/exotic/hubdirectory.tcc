@@ -164,6 +164,43 @@ EXO_TEST(hubdirectory_no_configuration_means_the_defaults_written_out,
 	return 1;
 });
 
+/* The former defaults give way to the current ones where the first of them stood, once. */
+EXO_TEST(hubdirectory_superseded_lists_are_replaced_by_the_defaults,
+{
+	const std::vector<std::string> superseded = QuickDC::HubDirectory::supersededSources();
+	const std::vector<std::string> defaults = QuickDC::HubDirectory::defaultSources();
+	EXO_ASSERT(superseded.size() >= 2 && !defaults.empty());
+	if (superseded.size() < 2 || defaults.empty()) return 0;
+
+	Scratch scratch;
+	scratch.configure({"http://mine.example.org/hublist.xml", superseded[0], "http://other.example.org/x.xml",
+	                   superseded[1], defaults[0]});
+	{
+		QuickDC::Preferences prefs(scratch.conf());
+		Told told;
+		auto dir = directory(prefs, scratch, told);
+		const std::vector<QuickDC::Api::HubListSource> sources = dir->sources();
+		EXO_ASSERT(sources.size() == 2 + defaults.size());
+		if (sources.size() != 2 + defaults.size()) return 0;
+		EXO_ASSERT(sources[0].url == "http://mine.example.org/hublist.xml");
+		EXO_ASSERT(sources[1].url == defaults[0]);
+		EXO_ASSERT(sources.back().url == "http://other.example.org/x.xml");
+	}
+
+	QuickDC::Preferences reread(scratch.conf());
+	EXO_ASSERT(reread.peekNumber("Hublists", "Total", 0) == static_cast<int>(2 + defaults.size()));
+	EXO_ASSERT(reread.peekString("Hublists", "List 1", "") == defaults[0]);
+
+	/* Somebody who chose only their own lists is not given the defaults back. */
+	Scratch own;
+	own.configure({"http://mine.example.org/hublist.xml"});
+	QuickDC::Preferences prefs(own.conf());
+	Told told;
+	auto dir = directory(prefs, own, told);
+	EXO_ASSERT(dir->sources().size() == 1);
+	return 1;
+});
+
 /* In the order stored; a gap in the numbering or a list named twice is skipped. */
 EXO_TEST(hubdirectory_sources_are_read_in_order,
 {
@@ -298,7 +335,7 @@ EXO_TEST(hubdirectory_a_hub_keeps_the_address_with_the_keyprint,
 /* What the interface's writer put in a cache - escapes, other scripts, byte counts past 2^53 - reads back as it was. */
 EXO_TEST(hubdirectory_a_cache_the_interface_wrote_reads_whole,
 {
-	const std::string url = "https://te-home.net/?do=hublist&get=hublist.xml.bz2";
+	const std::string url = "https://hublist.example.org/?do=hublist&get=hublist.xml.bz2";
 
 	Scratch scratch;
 	scratch.configure({url});

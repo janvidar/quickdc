@@ -108,6 +108,13 @@ class HubDirectory {
 		 */
 		static std::vector<std::string> retiredSources();
 
+		/**
+		 * Former defaults that defaultSources() replaces: dropped from a stored
+		 * configuration as retiredSources() are, with the defaults put where the
+		 * first of them stood. A configuration that never held one is left alone.
+		 */
+		static std::vector<std::string> supersededSources();
+
 		/** Where the cache for 'url' is kept under 'cacheDir'. */
 		static std::string cacheFile(const std::string& cacheDir, const std::string& url);
 

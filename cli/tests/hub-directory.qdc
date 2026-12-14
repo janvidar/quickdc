@@ -57,5 +57,5 @@ wait HubListSources sources.2.url=http://127.0.0.1:${HTTP}/two.xml sources.2.fet
 wait HubDirectory hubs.1.listedBy=[0,1] hubs.3.listedBy=[1]
 
 hublist-reset
-wait HubListSources sources.0.url=https://dchublist.org/hublist.xml.bz2 sources.1.url=https://te-home.net/?do=hublist&get=hublist.xml.bz2 sources.2.url=https://hublist.eu/hublist.xml.bz2
+wait HubListSources sources.0.url=https://hublist.uhub.org/hublist.xml.bz2
 wait HubDirectory hubs=[]
