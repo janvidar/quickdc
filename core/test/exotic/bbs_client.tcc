@@ -334,6 +334,13 @@ class Session
 			pump([] { return false; }, 60);
 		}
 
+		/* What say() should have led to, given as long as a loaded runner takes. */
+		template<typename Fn>
+		bool heard(Fn done)
+		{
+			return pump(done);
+		}
+
 		/**
 		 * The support exchange, a SID and the INF echoed back, which is what
 		 * reaching the NORMAL state means.
@@ -618,7 +625,7 @@ EXO_TEST(bbs_client_a_later_isup_turns_the_senders_on_and_off_again,
 	s.say("ISUP AD" ADC_EXT_BULLETIN);
 
 	EXO_ASSERT(s.session->supportsBulletins());
-	EXO_ASSERT(s.listener.availability.size() == said + 1);
+	EXO_ASSERT(s.heard([&] { return s.listener.availability.size() == said + 1; }));
 	EXO_ASSERT(s.listener.availability.back());
 
 	s.forgetTraffic();
@@ -631,7 +638,7 @@ EXO_TEST(bbs_client_a_later_isup_turns_the_senders_on_and_off_again,
 	s.say("ISUP RM" ADC_EXT_BULLETIN);
 
 	EXO_ASSERT(!s.session->supportsBulletins());
-	EXO_ASSERT(s.listener.availability.size() == said + 2);
+	EXO_ASSERT(s.heard([&] { return s.listener.availability.size() == said + 2; }));
 	EXO_ASSERT(!s.listener.availability.back());
 
 	/* Every subscription went with the feature, so nothing may be said about a
@@ -700,7 +707,7 @@ EXO_TEST(bbs_client_a_descriptor_is_parsed_and_reported,
 	s.say("IBBD BDgeneral NIGeneral\\sdiscussion DEAnything\\sabout\\sthis\\shub "
 	      "PE15 MS262144 TS1786439662 OT1767225600 NP311");
 
-	EXO_ASSERT(s.listener.boards.size() == 1);
+	EXO_ASSERT(s.heard([&] { return s.listener.boards.size() == 1; }));
 	if (s.listener.boards.empty()) return 0;
 
 	const QuickDC::Board& board = s.listener.boards.front();
@@ -732,7 +739,7 @@ EXO_TEST(bbs_client_a_removed_board_is_reported_as_removed,
 
 	s.say("IBBD BDgeneral RM1");
 
-	EXO_ASSERT(s.listener.boards.size() == 1);
+	EXO_ASSERT(s.heard([&] { return s.listener.boards.size() == 1; }));
 	EXO_ASSERT(!s.listener.boards.empty() && s.listener.boards.front().removed);
 	EXO_ASSERT(!s.listener.boards.empty() && s.listener.boards.front().name == "general");
 	return 1;
@@ -755,7 +762,7 @@ EXO_TEST(bbs_client_a_burst_of_entries_is_reported_in_order,
 	s.say(entryLine(TTH_B, "general", 1786438120));
 	s.say(entryLine(TTH_A, "general", 1786438120));
 
-	EXO_ASSERT(s.listener.entries.size() == 3);
+	EXO_ASSERT(s.heard([&] { return s.listener.entries.size() == 3; }));
 	if (s.listener.entries.size() != 3) return 0;
 
 	EXO_ASSERT(s.listener.entries[0].tth == TTH_A);
@@ -790,7 +797,7 @@ EXO_TEST(bbs_client_a_tombstone_is_reported_as_a_withdrawal,
 
 	s.say(std::string("IBBL TR") + TTH_A + " BDgeneral TS1786443100 RM1");
 
-	EXO_ASSERT(s.listener.entries.size() == 1);
+	EXO_ASSERT(s.heard([&] { return s.listener.entries.size() == 1; }));
 	if (s.listener.entries.empty()) return 0;
 
 	EXO_ASSERT(s.listener.entries[0].removed);
@@ -829,7 +836,7 @@ EXO_TEST(bbs_client_a_descriptor_from_a_hub_that_never_offered_boards_is_ignored
 	s.say("ISUP AD" ADC_EXT_BULLETIN);
 	s.say("IBBD BDgeneral PE15 MS262144 TS1786439662 OT0 NP7");
 
-	EXO_ASSERT(s.listener.boards.size() == 1);
+	EXO_ASSERT(s.heard([&] { return s.listener.boards.size() == 1; }));
 	return 1;
 });
 
@@ -845,12 +852,12 @@ EXO_TEST(bbs_client_an_entry_after_the_feature_is_withdrawn_is_ignored,
 	EXO_ASSERT(s.login());
 
 	s.say(entryLine(TTH_A, "general", 1786436000));
-	EXO_ASSERT(s.listener.entries.size() == 1);
+	EXO_ASSERT(s.heard([&] { return s.listener.entries.size() == 1; }));
 
 	s.say("ISUP RM" ADC_EXT_BULLETIN);
 	s.say(entryLine(TTH_B, "general", 1786438120));
 
-	EXO_ASSERT(s.listener.entries.size() == 1);
+	EXO_ASSERT(s.heard([&] { return s.listener.entries.size() == 1; }));
 	return 1;
 });
 
@@ -890,7 +897,7 @@ EXO_TEST(bbs_client_malformed_boards_and_entries_are_dropped,
 	/* Still on the hub, and still listening: none of this is a reason to give up
 	   on the connection. */
 	s.say(entryLine(TTH_A, "general", 1786436000));
-	EXO_ASSERT(s.listener.entries.size() == 1);
+	EXO_ASSERT(s.heard([&] { return s.listener.entries.size() == 1; }));
 	return 1;
 });
 
@@ -949,7 +956,7 @@ EXO_TEST(bbs_client_a_resumption_asks_from_the_highest_timestamp_seen,
 	s.say(entryLine(TTH_A, "general", 1786436000));
 	s.say(entryLine(TTH_B, "general", 1786438120));
 
-	EXO_ASSERT(s.listener.entries.size() == 2);
+	EXO_ASSERT(s.heard([&] { return s.listener.entries.size() == 2; }));
 	if (s.listener.entries.size() != 2) return 0;
 
 	uint64_t highest = 0;
@@ -1146,7 +1153,7 @@ EXO_TEST(bbs_client_a_missing_entry_is_a_board_refusal,
 	s.say(std::string("ISTA 1") + std::to_string(ADC_CODE_BULLETIN_NO_ENTRY)
 		+ " No\\ssuch\\spost FCBBL TR" + TTH_A);
 
-	EXO_ASSERT(s.listener.refusals.size() == 1);
+	EXO_ASSERT(s.heard([&] { return s.listener.refusals.size() == 1; }));
 	if (s.listener.refusals.empty()) return 0;
 
 	EXO_ASSERT(s.listener.refusals[0].code == ADC_CODE_BULLETIN_NO_ENTRY);
@@ -1178,7 +1185,7 @@ EXO_TEST(bbs_client_a_missing_board_is_named_in_the_refusal,
 	s.say(std::string("ISTA 1") + std::to_string(ADC_CODE_BULLETIN_NO_BOARD)
 		+ " No\\ssuch\\sboard FCBBL BDgenrel");
 
-	EXO_ASSERT(s.listener.refusals.size() == 1);
+	EXO_ASSERT(s.heard([&] { return s.listener.refusals.size() == 1; }));
 	if (s.listener.refusals.empty()) return 0;
 
 	EXO_ASSERT(s.listener.refusals[0].code == ADC_CODE_BULLETIN_NO_BOARD);
@@ -1202,7 +1209,7 @@ EXO_TEST(bbs_client_a_post_too_large_is_refused_against_its_hash,
 	s.say(std::string("ISTA 1") + std::to_string(ADC_CODE_BULLETIN_TOO_LARGE)
 		+ " Post\\sexceeds\\s65536\\sbytes FCBBP TR" + TTH_A + " MS65536");
 
-	EXO_ASSERT(s.listener.refusals.size() == 1);
+	EXO_ASSERT(s.heard([&] { return s.listener.refusals.size() == 1; }));
 	if (s.listener.refusals.empty()) return 0;
 
 	EXO_ASSERT(s.listener.refusals[0].code == ADC_CODE_BULLETIN_TOO_LARGE);
@@ -1226,7 +1233,7 @@ EXO_TEST(bbs_client_a_denied_permission_on_a_board_is_a_board_refusal,
 	s.say(std::string("ISTA 1") + std::to_string(ADC_CODE_ACCESS_DENIED)
 		+ " Only\\soperators\\smay\\sstart\\sa\\sthread FCBBP TR" + TTH_A);
 
-	EXO_ASSERT(s.listener.refusals.size() == 1);
+	EXO_ASSERT(s.heard([&] { return s.listener.refusals.size() == 1; }));
 	if (s.listener.refusals.empty()) return 0;
 
 	EXO_ASSERT(s.listener.refusals[0].code == ADC_CODE_ACCESS_DENIED);
@@ -1236,7 +1243,7 @@ EXO_TEST(bbs_client_a_denied_permission_on_a_board_is_a_board_refusal,
 	   code: what a refusal is about is the command in FC. */
 	s.say(std::string("ISTA 1") + std::to_string(ADC_CODE_ACCESS_DENIED)
 		+ " Not\\syours\\sto\\ssay FCMSG");
-	EXO_ASSERT(s.listener.refusals.size() == 1);
+	EXO_ASSERT(s.heard([&] { return s.listener.refusals.size() == 1; }));
 	return 1;
 });
 
@@ -1273,7 +1280,7 @@ EXO_TEST(bbs_client_a_refusal_from_another_client_is_not_one,
 	s.say(std::string("ISTA 1") + std::to_string(ADC_CODE_BULLETIN_ERROR)
 		+ " Something\\swent\\swrong FCBBP BD../../etc TRnothash");
 
-	EXO_ASSERT(s.listener.refusals.size() == 1);
+	EXO_ASSERT(s.heard([&] { return s.listener.refusals.size() == 1; }));
 	if (s.listener.refusals.empty()) return 0;
 
 	EXO_ASSERT(s.listener.refusals[0].code == ADC_CODE_BULLETIN_ERROR);
@@ -1289,7 +1296,7 @@ EXO_TEST(bbs_client_a_refusal_from_another_client_is_not_one,
 	s.say(std::string("ISTA 1") + std::to_string(ADC_CODE_BULLETIN_NO_BOARD)
 		+ " BDgeneral\\sis\\sclosed FCBBL");
 
-	EXO_ASSERT(s.listener.refusals.size() == 2);
+	EXO_ASSERT(s.heard([&] { return s.listener.refusals.size() == 2; }));
 	if (s.listener.refusals.size() != 2) return 0;
 
 	EXO_ASSERT(s.listener.refusals[1].message == "BDgeneral is closed");
