@@ -1,0 +1,61 @@
+# a fetches two files from b, first under a's download limit, then under b's
+# upload limit, with chat going both ways while the first is held back.
+#
+# 3 MiB at 96 KiB/s is half a minute: past the 30 seconds a download may go
+# without data before it is given up, which a held-back one must never be taken for.
+
+preset application Network Mode advanced
+preset application Network Bind 127.0.0.1
+preset application Network Bind6 ""
+preset application Network "Active mode" 1
+preset application Network Port ${PORT}
+@a preset application "Local hub" Enabled 1
+@a preset application User Nickname alice
+@b preset application User Nickname bob
+@a preset application Network "Download limit" 98304
+
+@b file share/slow.bin 3M 11
+@b file share/fast.bin 4M 12
+@b share share as files
+@b wait ShareStatus hashing=false files=2 timeout=30s
+
+@a status
+@a wait CoreStatus localHub=true tcp=true udp=true port!=0 configuredPort=${PORT} remember HUB=port
+@b status
+@b wait CoreStatus tcp=true udp=true port!=0 port!=$HUB configuredPort=${PORT}
+@a open adc://127.0.0.1:$HUB as hub
+@a connect hub
+@a wait HubStatusChanged hub=hub status=LoggedIn timeout=30s
+@b open adc://127.0.0.1:$HUB as hub
+@b connect hub
+@b wait HubStatusChanged hub=hub status=LoggedIn timeout=30s
+@a wait UserUpdated hub=hub user.nick=bob
+@b wait UserUpdated hub=hub user.nick=alice
+
+@a search slow.bin as s1
+@a wait SearchResult hub=hub search=$s1 hit.user.nick=bob
+@a download hub slow.bin from bob
+@a wait TransferStarted timeout=20s
+
+# Chat is not held back with the transfer.
+@b chat hub still there?
+@a wait ChatReceived hub=hub line.text="still there?" line.from.nick=bob timeout=3s
+@a chat hub "yes, downloading"
+@b wait ChatReceived hub=hub line.text="yes, downloading" line.from.nick=alice timeout=3s
+
+# Unlimited, loopback moves this in well under a second.
+sleep 25s
+expect-no DownloadCompleted size=3145728
+@a wait DownloadCompleted size=3145728 timeout=30s
+@a expect-file downloads/slow.bin same-as ../b/share/slow.bin
+
+# The other way round: a takes what comes, b sends no faster than 512 KiB/s.
+@a set application Network "Download limit" 0
+@b set application Network "Upload limit" 524288
+@a search fast.bin as s2
+@a wait SearchResult hub=hub search=$s2 hit.user.nick=bob
+@a download hub fast.bin from bob
+sleep 5s
+expect-no DownloadCompleted size=4194304
+@a wait DownloadCompleted size=4194304 timeout=20s
+@a expect-file downloads/fast.bin same-as ../b/share/fast.bin

@@ -60,6 +60,12 @@ if(QDC_SHELL_TESTS)
         set_tests_properties(cli_${test} PROPERTIES TIMEOUT 120)
     endforeach()
 
+    # Held to a speed for longer than a download may go without data: it must not be given up.
+    add_test(NAME cli_transfer_limits
+        COMMAND ${QDC_SH} ${scenario} 0 "!Nothing received" $<TARGET_FILE:qdc>
+                --core a --core b --free-port PORT --quiet ${scripts}/transfer-limits.qdc)
+    set_tests_properties(cli_transfer_limits PROPERTIES TIMEOUT 120)
+
     foreach(name search search-attributed filelist download-passive download-passive-stale-active
                  share-live completed chat-media)
         string(REPLACE "-" "_" test ${name})
