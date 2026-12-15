@@ -7,6 +7,9 @@
 #define HAVE_QUICKDC_TRANSFERMANAGER_H
 
 #include "quickdc.h"
+#include <samurai/timer.h>
+#include <chrono>
+#include <memory>
 #include <optional>
 #include "api/subscription.h"
 
@@ -59,6 +62,7 @@ class TransferListener {
  */
 class TransferManager
 	: public Samurai::MessageListener
+	, public Samurai::TimerListener
 {
 	public:
 		explicit TransferManager(Samurai::EventLoop& loop);
@@ -93,6 +97,20 @@ class TransferManager
 		 */
 		std::optional<size_t> freeUploadSlots(int configured);
 		
+		/** Bytes a second for all uploads together, and all downloads; 0 for no limit. */
+		void setLimits(size_t upload, size_t download);
+		size_t uploadLimit() const { return budgets[0].rate; }
+		size_t downloadLimit() const { return budgets[1].rate; }
+
+		/**
+		 * How many of 'wanted' bytes 'transfer' may move now: all of them without a
+		 * limit, otherwise its share of what the limit has left. Nothing pauses its
+		 * socket in that direction until there is more; report what was moved with
+		 * spent().
+		 */
+		size_t allow(Transfer* transfer, size_t wanted);
+		void spent(Transfer* transfer, size_t bytes);
+
 		/**
 		 * Process transfer jobs.
 		 */
@@ -104,6 +122,30 @@ class TransferManager
 	
 	protected:
 		bool EventMessage(const Samurai::Message*) override;
+		void EventTimeout(Samurai::Timer*) override;
+
+	private:
+		using Clock = std::chrono::steady_clock;
+
+		struct Budget {
+			size_t rate = 0;
+			double left = 0;
+			Clock::time_point filled{};
+		};
+
+		Budget& budgetOf(const Transfer* transfer);
+		void refill(Budget& budget);
+		void pause(Transfer* transfer);
+		void resume();
+
+		Samurai::EventLoop& loop;
+
+		/* Uploads, then downloads. */
+		Budget budgets[2];
+
+		/* Paused for want of budget, until 'wake' fires. */
+		std::vector<Transfer*> paused;
+		std::unique_ptr<Samurai::Timer> wake;
 	
 	protected:
 		std::vector<Transfer*> transfers;

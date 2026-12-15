@@ -18,6 +18,9 @@
 #include "quickdc.h"
 #include "network/transfer.h"
 #include "network/transfermanager.h"
+#include "api/core.h"
+#include "config/preferences.h"
+#include "config/settings.h"
 
 #include <samurai/eventloop.h>
 #include <samurai/io/file.h>
@@ -32,6 +35,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -759,5 +763,166 @@ EXO_TEST(transfer_the_listener_is_told_which_of_its_transfers_stopped,
 
 		Samurai::IO::File(path).remove();
 	
+	return 1;
+});
+
+/*
+ * Every transfer in a direction shares the limit set for it. The burst saved up
+ * goes first, the rest at the rate, so twenty thousand bytes at forty thousand a
+ * second take a good part of half a second, not a moment.
+ */
+static double secondsFor(QuickDC::Transfer& transfer, Pair& pair, const std::string& payload, std::string& received)
+{
+	const auto start = std::chrono::steady_clock::now();
+	const auto giveUp = start + std::chrono::seconds(5);
+	size_t sent = 0;
+
+	while (std::chrono::steady_clock::now() < giveUp)
+	{
+		if (transfer.isDownload() && sent < payload.size())
+		{
+			const size_t take = std::min<size_t>(1024, payload.size() - sent);
+			ssize_t out = Samurai::IO::Net::socket_send(pair.peer, &payload[sent], take);
+			if (out > 0) sent += (size_t) out;
+		}
+		if (transfer.exec()) break;
+		pair.drain(received);
+	}
+	pair.drain(received);
+	return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+EXO_TEST(transfer_an_upload_keeps_to_the_upload_limit,
+{
+		const std::string path = scratch("up-limit");
+		writeFile(path, data);
+
+		Pair pair;
+		QuickDC::TransferManager manager(*loop);
+		manager.setLimits(40000, 0);
+		Listener listener;
+		Samurai::IO::File file(path);
+
+		QuickDC::Upload up(&manager, &listener, pair.sock, &file, 0, (off_t) data.size());
+
+		std::string got;
+		const double took = secondsFor(up, pair, data, got);
+		EXO_ASSERT(got == data);
+		EXO_ASSERT(up.isFinished());
+		EXO_ASSERT(took > 0.2 && took < 2.0);
+
+		manager.process();
+		Samurai::IO::File(path).remove();
+
+	return 1;
+});
+
+EXO_TEST(transfer_a_download_keeps_to_the_download_limit,
+{
+		const std::string path = scratch("dl-limit");
+
+		Pair pair;
+		QuickDC::TransferManager manager(*loop);
+		manager.setLimits(0, 40000);
+		Listener listener;
+		Samurai::IO::File file(path);
+
+		QuickDC::Download down(&manager, &listener, pair.sock, &file, 0, (off_t) data.size());
+
+		std::string ignored;
+		const double took = secondsFor(down, pair, data, ignored);
+		EXO_ASSERT(down.isFinished());
+		EXO_ASSERT(took > 0.2 && took < 2.0);
+
+		manager.process();
+		EXO_ASSERT(readFile(path) == data);
+		Samurai::IO::File(path).remove();
+
+	return 1;
+});
+
+/* A limit in one direction leaves the other alone. */
+EXO_TEST(transfer_a_download_limit_does_not_slow_an_upload,
+{
+		const std::string path = scratch("up-free");
+		writeFile(path, data);
+
+		Pair pair;
+		QuickDC::TransferManager manager(*loop);
+		manager.setLimits(0, 1000);
+		Listener listener;
+		Samurai::IO::File file(path);
+
+		QuickDC::Upload up(&manager, &listener, pair.sock, &file, 0, (off_t) data.size());
+
+		std::string got;
+		EXO_ASSERT(secondsFor(up, pair, data, got) < 1.0);
+		EXO_ASSERT(got == data);
+
+		manager.process();
+		Samurai::IO::File(path).remove();
+
+	return 1;
+});
+
+/*
+ * Out of budget, a download stops asking to read, so a level-triggered poll is
+ * not told the same bytes are waiting over and over; the manager's timer puts
+ * the reading back once there is more.
+ */
+EXO_TEST(transfer_a_download_out_of_budget_stops_reading_until_there_is_more,
+{
+		using Triggers = Samurai::IO::Net::SocketMonitor::Triggers;
+		const std::string path = scratch("dl-pause");
+
+		Pair pair;
+		pair.sock->setMonitor(Triggers::Read);
+		QuickDC::TransferManager manager(*loop);
+		manager.setLimits(0, 4096);
+		Listener listener;
+		Samurai::IO::File file(path);
+
+		QuickDC::Download down(&manager, &listener, pair.sock, &file, 0, (off_t) data.size());
+		EXO_ASSERT(pair.send(data.substr(0, 8192)));
+
+		for (int n = 0; n < 4; n++) down.exec();
+		EXO_ASSERT(down.getTransferred() <= 4096);
+		EXO_ASSERT(!any(pair.sock->getMonitorTrigger() & Triggers::Read));
+
+		const auto giveUp = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+		while (!any(pair.sock->getMonitorTrigger() & Triggers::Read) && std::chrono::steady_clock::now() < giveUp)
+			loop->wait(50);
+		EXO_ASSERT(any(pair.sock->getMonitorTrigger() & Triggers::Read));
+
+		pair.sock->setMonitor(Triggers::None);
+		Samurai::IO::File(path).remove();
+
+	return 1;
+});
+
+/* The limits are the configuration's, taken at start and again as they change. */
+EXO_TEST(transfer_the_limits_follow_the_configuration,
+{
+		const std::string cfg = scratch("limits.conf");
+		const std::string ses = scratch("limits-session.conf");
+		{
+			QuickDC::Preferences before(cfg);
+			QuickDC::Settings::write(before, QuickDC::Settings::UploadLimit, 50000);
+			before.write();
+		}
+
+		auto core = std::make_unique<QuickDC::Core>(cfg, ses);
+		EXO_ASSERT(core->transfers->uploadLimit() == 50000);
+		EXO_ASSERT(core->transfers->downloadLimit() == 0);
+
+		QuickDC::Settings::write(*core->config, QuickDC::Settings::DownloadLimit, 200000);
+		QuickDC::Settings::write(*core->config, QuickDC::Settings::UploadLimit, 0);
+		EXO_ASSERT(core->transfers->uploadLimit() == 0);
+		EXO_ASSERT(core->transfers->downloadLimit() == 200000);
+
+		core.reset();
+		Samurai::IO::File(cfg).remove();
+		Samurai::IO::File(ses).remove();
+
 	return 1;
 });

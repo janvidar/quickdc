@@ -13,6 +13,7 @@
 #include <samurai/timer.h>
 #include <samurai/timestamp.h>
 
+#include <algorithm>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -525,6 +526,15 @@ NetworkPlan planFrom(const QuickDC::Preferences& config)
  * What is acted on is the difference between the plan as it now stands and the
  * one last applied - never a setting read once at start-up.
  */
+/** What every transfer in each direction may move together, as the configuration says. */
+static void applyTransferLimits(QuickDC::TransferManager& transfers, const QuickDC::Preferences& config)
+{
+	const auto rate = [&config](const QuickDC::Settings::Number& key) {
+		return static_cast<size_t>(std::max(0, QuickDC::Settings::read(config, key)));
+	};
+	transfers.setLimits(rate(QuickDC::Settings::UploadLimit), rate(QuickDC::Settings::DownloadLimit));
+}
+
 class QuickDC::Core::Automation : public AutomationState, private PreferencesListener {
 	public:
 		explicit Automation(Core* owner)
@@ -557,6 +567,12 @@ class QuickDC::Core::Automation : public AutomationState, private PreferencesLis
 			{
 				if (key == "Nickname" || key == "Description" || key == "E-mail")
 					identityChanged = true;
+				return;
+			}
+
+			if (group == "Network" && (key == "Upload limit" || key == "Download limit"))
+			{
+				if (core->transfers) applyTransferLimits(*core->transfers, store);
 				return;
 			}
 
@@ -719,6 +735,7 @@ QuickDC::Core::Core(const Home& home)
 	connections = new ConnectionManager(eventLoop);
 	hubs = new HubManager(*this);
 	transfers = new TransferManager(eventLoop);
+	applyTransferLimits(*transfers, *config);
 	localHub = new ADC::LocalHub::Hub(eventLoop, *config, dir + "/hub");
 	queue = new QuickDC::QueueManager(this, (dir + "/queue.xml").c_str(),
 	                                  (dir + "/lists").c_str());
@@ -857,6 +874,7 @@ QuickDC::Core::Core(const std::string& config_file, const std::string& session_f
 
 	/* Consulted before an upload starts, to count the ones in flight. */
 	transfers = new TransferManager(eventLoop);
+	applyTransferLimits(*transfers, *config);
 
 	server = 0;
 	/* Nothing to forward to without a listening socket. */

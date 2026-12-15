@@ -122,6 +122,9 @@ inline constexpr Text   ConnectionMode          {"Network", "Mode", ""};
 inline constexpr Number Slots                   {"Network", "Slots", 3};
 inline constexpr Number MaxDownloads            {"Network", "Max downloads", 3};
 inline constexpr Number ChunkSize               {"Network", "Chunk size", 1024 * 1024};
+/** Bytes a second for every transfer in that direction together; 0 is no limit. */
+inline constexpr Number UploadLimit             {"Network", "Upload limit", 0};
+inline constexpr Number DownloadLimit           {"Network", "Download limit", 0};
 inline constexpr Number KeepAliveInterval       {"Network", "Keep alive interval", 120};
 inline constexpr Flag   AllowPlaintextPasswords {"Network", "Allow plaintext passwords", true};
 inline constexpr Flag   RequireEncryption       {"Network", "Require encrypted transfers", false};

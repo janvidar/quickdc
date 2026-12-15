@@ -27,6 +27,8 @@
  *                 Private ID
  *   [Network]     Port (1411), Bind (0.0.0.0), Address, Active mode,
  *                 Slots (3), Chunk size (1 MiB), Max downloads (3),
+ *                 Upload limit, Download limit - bytes a second for all transfers
+ *                 in that direction together, applied as they change; 0 for none.
  *                 Keep alive interval (120) - seconds an ADC connection may sit
  *                 silent before a newline is sent over it, zero to send none.
  *                 Force active mode - keep announcing that a peer told to connect
@@ -69,9 +71,7 @@
  *   [HTTP server] Enabled
  *
  * A key not in that list can be stored and read back, but nothing in the core
- * will act on it. One setting a user interface is likely to want is in that
- * position today: there is no global transfer rate limit (rates live in
- * Samurai::IO::Net::BandwidthManager, which only reports).
+ * will act on it.
  *
  * Not thread safe. Belongs to the thread that constructed the Core.
  */

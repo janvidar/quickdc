@@ -121,7 +121,7 @@ void QuickDC::Upload::transfer()
 		return;
 	}
 
-	size_t chunk = static_cast<size_t>(std::min<uint64_t>(uploadBuffer.size(), total - offset));
+	size_t chunk = manager->allow(this, static_cast<size_t>(std::min<uint64_t>(uploadBuffer.size(), total - offset)));
 	if (!chunk) return;
 
 	/*
@@ -152,6 +152,7 @@ void QuickDC::Upload::transfer()
 	}
 
 	QDBG("Upload::transfer, in=%d, out=%d", static_cast<int>(in), static_cast<int>(out));
+	manager->spent(this, static_cast<size_t>(out));
 	rate.add(out);
 	offset += static_cast<uint64_t>(out);
 }
@@ -201,7 +202,10 @@ bool QuickDC::ZUpload::flushPending()
 {
 	while (pendingOffset < pendingSize)
 	{
-		ssize_t out = socket->write(pendingBuffer.data() + pendingOffset, pendingSize - pendingOffset);
+		const size_t allowed = manager->allow(this, pendingSize - pendingOffset);
+		if (!allowed) return false;
+
+		ssize_t out = socket->write(pendingBuffer.data() + pendingOffset, allowed);
 
 		if (out < 0)
 		{
@@ -213,6 +217,7 @@ bool QuickDC::ZUpload::flushPending()
 		/* Send buffer is full; the write notifier will bring us back. */
 		if (!out) return false;
 
+		manager->spent(this, static_cast<size_t>(out));
 		rate.add(out);
 		compressedBytes += static_cast<uint64_t>(out);
 		pendingOffset += static_cast<size_t>(out);
@@ -391,6 +396,9 @@ void QuickDC::Download::transfer()
 	 * closed or broken one is never going to produce the rest of this chunk
 	 * and has to fail out instead of being polled forever.
 	 */
+	want = manager->allow(this, want);
+	if (!want) return;
+
 	size_t in = 0;
 	std::error_code ec;
 	switch (socket->read(downloadBuffer.data(), want, in, ec))
@@ -421,6 +429,7 @@ void QuickDC::Download::transfer()
 		return;
 	}
 
+	manager->spent(this, in);
 	rate.add(out);
 	offset += static_cast<uint64_t>(out);
 }
