@@ -52,7 +52,19 @@ std::optional<QuickDC::Update::Version> QuickDC::Update::parseVersion(std::strin
 		out.nightly = true;
 		out.date = *number<uint32_t>(at);
 		text.remove_prefix(8);
-		if (!takes(text, ".") || text.empty() || text.find('+') != std::string_view::npos) return std::nullopt;
+		if (!takes(text, ".")) return std::nullopt;
+
+		const std::string_view clock = text.substr(0, 5);
+		if (clock.size() == 5 && clock[4] == '.' && clock.find_first_not_of("0123456789") == 4)
+		{
+			std::string_view at = clock.substr(0, 4);
+			const uint32_t time = *number<uint32_t>(at);
+			if (time / 100 > 23 || time % 100 > 59) return std::nullopt;
+			out.time = time;
+			text.remove_prefix(5);
+		}
+
+		if (text.empty() || text.find('+') != std::string_view::npos) return std::nullopt;
 		out.commit = std::string(text);
 		return out;
 	}
@@ -74,9 +86,9 @@ bool QuickDC::Update::isNewer(const Version& offered, const Version& running)
 	const auto number = [](const Version& v) { return std::tie(v.major, v.minor, v.patch); };
 	if (number(offered) != number(running)) return number(offered) > number(running);
 
-	/* The same number: a release after its nightlies, and nightlies by their day. */
+	/* The same number: a release after its nightlies, and nightlies by their day and time. */
 	if (offered.nightly != running.nightly) return !offered.nightly;
-	if (offered.nightly) return offered.date > running.date;
+	if (offered.nightly) return std::tie(offered.date, offered.time) > std::tie(running.date, running.time);
 
 	return false;
 }

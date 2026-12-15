@@ -107,6 +107,19 @@ EXO_TEST(update_nightlies_follow_their_dates,
 		&& !newer("0.2.0~nightly20261201.bbb", "0.2.0~nightly20261201.aaa");
 });
 
+EXO_TEST(update_nightlies_of_one_day_follow_their_times,
+{
+	const auto timed = parseVersion("0.2.0~nightly20261201.0930.abc1234");
+	return timed && timed->date == 20261201 && timed->time == 930 && timed->commit == "abc1234"
+		&& newer("0.2.0~nightly20261201.1415.bbb", "0.2.0~nightly20261201.0930.aaa")
+		&& !newer("0.2.0~nightly20261201.0930.bbb", "0.2.0~nightly20261201.1415.aaa")
+		&& newer("0.2.0~nightly20261202.0001.bbb", "0.2.0~nightly20261201.2359.aaa")
+		/* After one from before there were times, of the same day. */
+		&& newer("0.2.0~nightly20261201.0001.bbb", "0.2.0~nightly20261201.aaa")
+		&& !parseVersion("0.2.0~nightly20261201.2460.abc")
+		&& !parseVersion("0.2.0~nightly20261201.0930.");
+});
+
 EXO_TEST(update_the_same_version_is_not_newer,
 {
 	return !newer("0.2.0", "0.2.0") && !newer("0.2.0~nightly20261201.a", "0.2.0~nightly20261201.a");
