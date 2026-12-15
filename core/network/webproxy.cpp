@@ -30,3 +30,8 @@ std::optional<Samurai::IO::Net::ProxySettings> QuickDC::webProxy(const Preferenc
 	if (torMode(config)) return torRoute(config, "web");
 	return parseWebProxy(Settings::read(config, Settings::WebProxy));
 }
+
+const char* QuickDC::webProxyUnusable(const Preferences& config)
+{
+	return torMode(config) ? torUnusable(config) : QUICKDC_WEBPROXY_UNUSABLE;
+}

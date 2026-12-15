@@ -9,6 +9,7 @@
 #include <samurai/io/net/http/client.h>
 
 #include "api/hublistentry.h"
+#include "network/webproxy.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -121,9 +122,11 @@ class HubList final : private Samurai::IO::Net::HTTP::RequestEventHandler
 		 *
 		 * @param proxy webProxy()'s answer: the proxy to use, or nothing where
 		 *              the setting is unusable, which fails the download.
+		 * @param unusable what the failure says then; see webProxyUnusable().
 		 */
 		void download(const Samurai::IO::Net::URL& url,
-		              const std::optional<Samurai::IO::Net::ProxySettings>& proxy);
+		              const std::optional<Samurai::IO::Net::ProxySettings>& proxy,
+		              const char* unusable = QUICKDC_WEBPROXY_UNUSABLE);
 
 		/** Abandon the download. The listener hears nothing further. */
 		void cancel();

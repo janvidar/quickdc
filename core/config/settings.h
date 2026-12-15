@@ -117,6 +117,10 @@ inline constexpr Flag   UseUpnp                 {"Network", "UseUPnP", false};
 /** For web requests only; see network/webproxy.h. */
 inline constexpr Text   WebProxy                {"Network", "Web proxy", ""};
 inline constexpr Text   ReachabilityServer      {"Network", "Reachability server", ""};
+/** Tor mode runs a Tor of its own (network/torprocess.h) rather than using one at the two addresses below. */
+inline constexpr Flag   BuiltInTor              {"Network", "Built-in Tor", true};
+/** That Tor's executable; empty for the one shipped beside QuickDC. */
+inline constexpr Text   TorProgram              {"Network", "Tor program", ""};
 /** Tor's SOCKS port, host:port, for Tor mode; see network/tor.h. */
 inline constexpr Text   TorProxy                {"Network", "Tor proxy", "127.0.0.1:9050"};
 /** Tor's control port, host:port, where the onion service is asked for; see network/onionservice.h. */

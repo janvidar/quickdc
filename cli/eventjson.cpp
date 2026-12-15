@@ -1017,7 +1017,8 @@ struct Fields {
 		return {"CoreStatus", {
 			{"request", e.request}, {"version", e.version}, {"started", e.started}, {"port", e.port}, {"configuredPort", e.configuredPort}, {"udpPort", e.udpPort},
 			{"tcp", e.tcp}, {"tcp6", e.tcp6}, {"udp", e.udp}, {"udp6", e.udp6}, {"localHub", e.localHub},
-			{"onion", e.onion}, {"onionPort", e.onionPort}, {"onionProblem", e.onionProblem}}};
+			{"onion", e.onion}, {"onionPort", e.onionPort}, {"onionProblem", e.onionProblem},
+			{"tor", e.tor}, {"torProgress", e.torProgress}, {"torSummary", e.torSummary}, {"torProblem", e.torProblem}}};
 	}
 
 	Out operator()(const Ev::ConnectionsSnapshot& e) const

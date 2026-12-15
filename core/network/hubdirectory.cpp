@@ -42,7 +42,7 @@ class QuickDC::HubDirectory::Fetch final : public QuickDC::HubListListener {
 				EventHubListFailure("it is not an address a hublist can be fetched from");
 				return;
 			}
-			list.download(parsed, webProxy(owner.config));
+			list.download(parsed, webProxy(owner.config), webProxyUnusable(owner.config));
 		}
 
 		void EventHubList(const std::vector<QuickDC::HubListEntry>& hubs) override

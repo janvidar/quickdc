@@ -34,6 +34,9 @@ std::optional<Samurai::IO::Net::ProxySettings> parseWebProxy(const std::string& 
 /** The same of [Network] "Web proxy", read afresh so that a change takes effect; in Tor mode, Tor's SOCKS port instead. */
 std::optional<Samurai::IO::Net::ProxySettings> webProxy(const Preferences& config);
 
+/** Why webProxy() gave nothing, in words: the setting, or in Tor mode, Tor. */
+const char* webProxyUnusable(const Preferences& config);
+
 }
 
 #endif // HAVE_QUICKDC_WEBPROXY_H

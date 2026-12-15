@@ -260,7 +260,8 @@ EXO_TEST(onion_the_core_keeps_one_in_tor_mode,
 		QuickDC::Core::Home where;
 		where.directory = home;
 		where.settings["Network"] = {{"Mode", "advanced"}, {"Bind", "127.0.0.1"}, {"Bind6", ""},
-		                             {"Port", std::to_string(port)}, {"Reachability server", ""}};
+		                             {"Port", std::to_string(port)}, {"Reachability server", ""},
+		                             {"Built-in Tor", "0"}};
 		QuickDC::Core core(where);
 		FakeControl tor(core.loop());
 		if (!tor.listen()) { std::filesystem::remove_all(home); EXO_SKIP("cannot listen"); }

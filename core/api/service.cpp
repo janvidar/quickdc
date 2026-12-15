@@ -20,6 +20,7 @@
 #include "network/webproxy.h"
 #include "network/tor.h"
 #include "network/onionservice.h"
+#include "network/torprocess.h"
 #include "network/hublist.h"
 #include "api/hub.h"
 #include "chat/archive.h"
@@ -78,8 +79,8 @@ class QuickDC::Api::Service::HubListFetch final : public QuickDC::HubListListene
 				return;
 			}
 
-			list.download(parsed, owner.core.config ? webProxy(*owner.core.config)
-			                                        : Samurai::IO::Net::ProxySettings());
+			if (owner.core.config) list.download(parsed, webProxy(*owner.core.config), webProxyUnusable(*owner.core.config));
+			else list.download(parsed, Samurai::IO::Net::ProxySettings());
 		}
 
 		void EventHubList(const std::vector<QuickDC::HubListEntry>& hubs) override
@@ -1248,6 +1249,21 @@ QuickDC::Api::Events::CoreStatus QuickDC::Api::Service::listening() const
 		status.onionPort = status.onion.empty() ? 0 : core.onion->wanted().port;
 		status.onionProblem = core.onion->problem();
 	}
+
+	if (core.tor)
+	{
+		switch (core.tor->state())
+		{
+			case TorProcess::State::Off: status.tor = "off"; break;
+			case TorProcess::State::Starting: status.tor = "starting"; break;
+			case TorProcess::State::Connecting: status.tor = "connecting"; break;
+			case TorProcess::State::Ready: status.tor = "ready"; break;
+			case TorProcess::State::Failed: status.tor = "failed"; break;
+		}
+		status.torProgress = core.tor->progress();
+		status.torSummary = core.tor->summary();
+		status.torProblem = core.tor->problem();
+	}
 	return status;
 }
 
@@ -1257,7 +1273,9 @@ void QuickDC::Api::Service::checkStatus()
 	const auto same = [](const Events::CoreStatus& a, const Events::CoreStatus& b) {
 		return a.port == b.port && a.configuredPort == b.configuredPort && a.udpPort == b.udpPort && a.tcp == b.tcp && a.tcp6 == b.tcp6 && a.udp == b.udp
 			&& a.udp6 == b.udp6 && a.localHub == b.localHub
-			&& a.onion == b.onion && a.onionPort == b.onionPort && a.onionProblem == b.onionProblem;
+			&& a.onion == b.onion && a.onionPort == b.onionPort && a.onionProblem == b.onionProblem
+			&& a.tor == b.tor && a.torProgress == b.torProgress && a.torSummary == b.torSummary
+			&& a.torProblem == b.torProblem;
 	};
 
 	reconcileLocalJoin();

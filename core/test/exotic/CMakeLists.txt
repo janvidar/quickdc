@@ -91,6 +91,7 @@ set(QUICKDC_EXOTIC_TESTS
     webproxy.tcc
     tor.tcc
     onionservice.tcc
+    torprocess.tcc
     networkwatch.tcc)
 
 foreach(input IN LISTS QUICKDC_EXOTIC_TESTS)
@@ -130,3 +131,15 @@ foreach(input IN LISTS QUICKDC_EXOTIC_TESTS)
         target_compile_options(quickdc_test_${stem} PRIVATE -Wno-free-nonheap-object)
     endif()
 endforeach()
+
+## Stands in for the tor executable in torprocess.tcc, which is told where it is.
+add_executable(quickdc_faketor faketorprogram.cpp)
+target_link_libraries(quickdc_faketor PRIVATE quickdc::quickdc)
+set_target_properties(quickdc_faketor PROPERTIES
+    OUTPUT_NAME faketor
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF)
+add_dependencies(quickdc_test_torprocess quickdc_faketor)
+target_compile_definitions(quickdc_test_torprocess PRIVATE
+    QUICKDC_FAKETOR="$<TARGET_FILE:quickdc_faketor>")

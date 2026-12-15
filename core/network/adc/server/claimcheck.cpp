@@ -144,7 +144,7 @@ ADC::LocalHub::ClaimCheck::ClaimCheck(Hub* hub_, sid_t sid_, const std::string& 
 	/* A claimed address is anybody's choice, and dialling it directly would show them this host. */
 	if (socket && !QuickDC::routeOutbound(hub->configuration(), *socket, "claim check"))
 	{
-		QERR(QUICKDC_TOR_UNUSABLE "; not checking %s:%d", address.c_str(), static_cast<int>(port));
+		QERR("%s; not checking %s:%d", QuickDC::torUnusable(hub->configuration()), address.c_str(), static_cast<int>(port));
 		socket.reset();
 	}
 

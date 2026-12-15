@@ -13,8 +13,9 @@
 
 namespace Samurai { namespace IO { namespace Net { class Socket; } } }
 
-/** What a connection that may not go out says of itself. */
+/** What a connection that may not go out says of itself; see torUnusable(). */
 #define QUICKDC_TOR_UNUSABLE "Tor mode is on and the Tor proxy in the settings is not a host:port"
+#define QUICKDC_TOR_NOT_READY "Tor mode is on and Tor is not connected yet"
 
 /** What an NMDC hub is told in Tor mode, where it is not connected to at all. */
 #define QUICKDC_TOR_NO_NMDC "NMDC hubs are not connected to in Tor mode; use an ADC hub"
@@ -45,6 +46,17 @@ bool torMode(const Preferences& config);
  * after socks5:// or socks5h://. Nothing where the text is not one.
  */
 std::optional<Samurai::IO::Net::ProxySettings> parseTorProxy(const std::string& text);
+
+/**
+ * Where the Tor this client started (network/torprocess.h) takes SOCKS
+ * connections for the core reading 'config', once it is connected; empty to say
+ * it is not. With [Network] "Built-in Tor" set this is the only route there is,
+ * and until it is given nothing connects.
+ */
+void setBuiltInTorSocks(const Preferences& config, const std::string& address);
+
+/** Why torRoute() gave nothing, in words for a hub tab. */
+const char* torUnusable(const Preferences& config);
 
 /**
  * The proxy for a connection out in Tor mode, with 'stream' as its isolation

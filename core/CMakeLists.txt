@@ -25,6 +25,8 @@ set(QUICKDC_SOURCES
     network/webproxy.cpp
     network/tor.cpp
     network/onionservice.cpp
+    network/torcontrol.cpp
+    network/torprocess.cpp
     update/feed.cpp
     update/install.cpp
     update/keys.cpp

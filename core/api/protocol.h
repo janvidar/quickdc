@@ -1268,6 +1268,15 @@ struct CoreStatus {
 	uint16_t onionPort = 0;
 	/** In Tor mode, why there is no onion service, in words; empty where there is one or none is wanted. */
 	std::string onionProblem;
+	/**
+	 * The Tor this client runs itself: "off", "starting", "connecting" (with
+	 * Tor's progress, 0 to 100, and its own words for the step), "ready", or
+	 * "failed" (with why, in words).
+	 */
+	std::string tor = "off";
+	int torProgress = 0;
+	std::string torSummary;
+	std::string torProblem;
 };
 
 struct ConnectionsSnapshot {

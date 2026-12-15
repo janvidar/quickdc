@@ -113,6 +113,7 @@ struct Fixture {
 			written.setString("Network", "Bind", "127.0.0.1");
 			written.setString("Network", "Bind6", "");
 			written.setString("Network", "Tor proxy", tor);
+			written.setBool("Network", "Built-in Tor", false);
 			written.setString("Network", "Reachability server", "drop.invalid");
 			written.write();
 		}
@@ -157,12 +158,35 @@ EXO_TEST(tor_each_stream_is_kept_apart,
 {
 	QuickDC::Preferences config(scratch("route.conf"));
 	config.setString("Network", "Tor proxy", "127.0.0.1:9050");
+	config.setBool("Network", "Built-in Tor", false);
 
 	const auto hub = QuickDC::torRoute(config, "hub adc://a:1");
 	const auto other = QuickDC::torRoute(config, "hub adc://b:1");
 	EXO_ASSERT(hub && other);
 	EXO_ASSERT(hub->getUsername() == "hub adc://a:1");
 	EXO_ASSERT(hub->getUsername() != other->getUsername());
+	return 1;
+});
+
+/* Our own Tor is the only route while it is chosen: none before it is connected, and never the setting's. */
+EXO_TEST(tor_the_built_in_tor_is_the_route_once_it_is_connected,
+{
+	QuickDC::Preferences config(scratch("builtin.conf"));
+	QuickDC::Preferences other(scratch("other.conf"));
+	config.setString("Network", "Tor proxy", "127.0.0.1:9050");
+	config.setBool("Network", "Built-in Tor", true);
+	other.setBool("Network", "Built-in Tor", true);
+
+	EXO_ASSERT(!QuickDC::torRoute(config, "hub"));
+	EXO_ASSERT(std::string(QuickDC::torUnusable(config)) == QUICKDC_TOR_NOT_READY);
+
+	QuickDC::setBuiltInTorSocks(config, "127.0.0.1:44793");
+	const auto route = QuickDC::torRoute(config, "hub");
+	const bool apart = !QuickDC::torRoute(other, "hub");
+	QuickDC::setBuiltInTorSocks(config, "");
+	EXO_ASSERT(route && route->getPort() == 44793 && route->getUsername() == "hub");
+	EXO_ASSERT(apart);
+	EXO_ASSERT(!QuickDC::torRoute(config, "hub"));
 	return 1;
 });
 
@@ -173,6 +197,7 @@ EXO_TEST(tor_web_requests_go_through_tor,
 	config.setString("Network", "Web proxy", "http://proxy.example:3128");
 	QuickDC::setNetworkMode(config, QuickDC::NetworkMode::Tor);
 	config.setString("Network", "Tor proxy", "127.0.0.1:9150");
+	config.setBool("Network", "Built-in Tor", false);
 
 	const auto proxy = QuickDC::webProxy(config);
 	EXO_ASSERT(proxy && proxy->getKind() == ProxySettings::Kind::Socks5 && proxy->getPort() == 9150);

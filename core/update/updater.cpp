@@ -194,7 +194,7 @@ void QuickDC::Update::Updater::fetch(Samurai::IO::Net::HTTP::Client::Options opt
 	options.proxy = webProxy(config);
 	if (!options.proxy)
 	{
-		fail(Why::Unreachable, QUICKDC_WEBPROXY_UNUSABLE);
+		fail(Why::Unreachable, webProxyUnusable(config));
 		return;
 	}
 

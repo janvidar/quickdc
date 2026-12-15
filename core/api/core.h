@@ -62,6 +62,7 @@ class HubManager;
 class DropCheck;
 class PortForward;
 class OnionService;
+class TorProcess;
 class Reachability;
 class SearchTokens;
 class Preferences;
@@ -232,6 +233,9 @@ class Core {
 		 */
 		/** The peer port as an onion service, in Tor mode; null in a core with no server. See docs/tor.md. */
 		OnionService* onion = nullptr;
+
+		/** The Tor this client runs itself, in Tor mode with [Network] "Built-in Tor"; null in a test core. */
+		TorProcess* tor = nullptr;
 
 		PortForward* portforward;
 		Samurai::TimeStamp startup;

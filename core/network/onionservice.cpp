@@ -6,81 +6,16 @@
 #include "network/onionservice.h"
 
 #include "debug/dbg.h"
+#include "network/torcontrol.h"
 
 #include <samurai/eventloop.h>
-#include <samurai/io/file.h>
 #include <samurai/io/net/proxy.h>
 #include <samurai/io/net/socket.h>
 
 #include <cstdlib>
 
-namespace {
-
-/* host:port, [v6]:port; false where it is not one. */
-bool split(const std::string& text, std::string& host, uint16_t& port)
-{
-	const size_t colon = text.rfind(':');
-	if (colon == std::string::npos || colon == 0 || colon + 1 == text.size()) return false;
-	host = text.substr(0, colon);
-	if (host.size() > 2 && host.front() == '[' && host.back() == ']') host = host.substr(1, host.size() - 2);
-	char* end = nullptr;
-	const long number = std::strtol(text.c_str() + colon + 1, &end, 10);
-	if (*end || number < 1 || number > 65535) return false;
-	port = static_cast<uint16_t>(number);
-	return true;
-}
-
-/* The value of KEY=... in a reply line, a QuotedString unquoted; empty where there is none. */
-std::string field(const std::string& line, const std::string& key)
-{
-	size_t at = 0;
-	while ((at = line.find(key + "=", at)) != std::string::npos)
-	{
-		if (at == 0 || line[at - 1] == ' ' || line[at - 1] == '-') break;
-		at += key.size();
-	}
-	if (at == std::string::npos) return std::string();
-
-	size_t from = at + key.size() + 1;
-	std::string out;
-	if (from < line.size() && line[from] == '"')
-	{
-		for (size_t n = from + 1; n < line.size() && line[n] != '"'; n++)
-		{
-			if (line[n] == '\\' && n + 1 < line.size()) n++;
-			out += line[n];
-		}
-		return out;
-	}
-	const size_t end = line.find(' ', from);
-	return line.substr(from, end == std::string::npos ? std::string::npos : end - from);
-}
-
-bool listed(const std::string& methods, const char* method)
-{
-	size_t from = 0;
-	while (from <= methods.size())
-	{
-		const size_t comma = methods.find(',', from);
-		if (methods.substr(from, comma == std::string::npos ? std::string::npos : comma - from) == method) return true;
-		if (comma == std::string::npos) break;
-		from = comma + 1;
-	}
-	return false;
-}
-
-std::string controlString(const std::string& text)
-{
-	std::string out = "\"";
-	for (const char c : text)
-	{
-		if (c == '"' || c == '\\') out += '\\';
-		out += c;
-	}
-	return out + "\"";
-}
-
-}
+using QuickDC::TorControl::field;
+using QuickDC::TorControl::listed;
 
 QuickDC::OnionService::OnionService(Samurai::EventLoop& loop_, std::function<void()> changed_)
 	: loop(loop_), changed(std::move(changed_))
@@ -135,7 +70,7 @@ void QuickDC::OnionService::connect()
 
 	std::string where;
 	uint16_t port = 0;
-	if (!split(want.control, where, port))
+	if (!TorControl::splitAddress(want.control, where, port))
 	{
 		fail("the Tor control port in the settings is not a host:port");
 		return;
@@ -296,24 +231,15 @@ void QuickDC::OnionService::authenticate(const std::vector<std::string>& got)
 	if (listed(methods, "NULL")) return send("AUTHENTICATE");
 
 	if (!want.password.empty() && listed(methods, "HASHEDPASSWORD"))
-		return send("AUTHENTICATE " + controlString(want.password));
+		return send("AUTHENTICATE " + TorControl::quoted(want.password));
 
 	if (listed(methods, "COOKIE") && !cookie.empty())
 	{
-		Samurai::IO::File file(cookie);
-		char raw[64];
-		const ssize_t read = file.open(Samurai::IO::File::Mode::Read) ? file.read(raw, sizeof(raw)) : -1;
-		if (read != 32)
-			return fail("Tor's cookie file " + cookie + " could not be read; the user running QuickDC "
-			            "has to be allowed to read it (on Debian, be in the debian-tor group)");
-
-		static const char hex[] = "0123456789ABCDEF";
-		std::string line = "AUTHENTICATE ";
-		for (ssize_t n = 0; n < read; n++)
-		{
-			line += hex[static_cast<uint8_t>(raw[n]) >> 4];
-			line += hex[static_cast<uint8_t>(raw[n]) & 0x0F];
-		}
+		std::string why;
+		const std::string line = TorControl::cookieLine(cookie, why);
+		if (line.empty())
+			return fail(why + "; the user running QuickDC has to be allowed to read it "
+			            "(on Debian, be in the debian-tor group)");
 		return send(line);
 	}
 

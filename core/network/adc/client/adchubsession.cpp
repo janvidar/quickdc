@@ -658,8 +658,9 @@ void ADC::HubSession::connect()
 
 	if (!QuickDC::routeOutbound(*getCore().config, *socket, std::string("hub ") + (hub->getUrl() ? hub->getUrl() : "")))
 	{
-		QERR(QUICKDC_TOR_UNUSABLE "; not connecting");
-		listener->EventSystemError(QUICKDC_TOR_UNUSABLE "; not connecting");
+		const std::string why = std::string(QuickDC::torUnusable(*getCore().config)) + "; not connecting";
+		QERR("%s", why.c_str());
+		listener->EventSystemError(why.c_str());
 		return;
 	}
 
@@ -2433,7 +2434,7 @@ void ADC::HubSession::onActiveConnect(const char* from, const char* proto, uint1
 	auto csock = Samurai::IO::Net::Socket::create(getCore().loop(), nullptr, ip, port);
 	if (!csock || !QuickDC::routeOutbound(*getCore().config, *csock, peerStream(user)))
 	{
-		QERR(QUICKDC_TOR_UNUSABLE "; not connecting to '%s'", user->getNick());
+		QERR("%s; not connecting to '%s'", QuickDC::torUnusable(*getCore().config), user->getNick());
 		return;
 	}
 	ADC::ClientSession* connection = new ADC::ClientSession(getCore(), csock, this, token, from, peerSecure, peerKeyprint);

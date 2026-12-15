@@ -270,7 +270,8 @@ void QuickDC::HubList::cancel()
 
 
 void QuickDC::HubList::download(const Samurai::IO::Net::URL& url,
-                                const std::optional<Samurai::IO::Net::ProxySettings>& proxy)
+                                const std::optional<Samurai::IO::Net::ProxySettings>& proxy,
+                                const char* unusable)
 {
 	if (client.isBusy())
 	{
@@ -280,7 +281,7 @@ void QuickDC::HubList::download(const Samurai::IO::Net::URL& url,
 
 	if (!proxy)
 	{
-		fail(QUICKDC_WEBPROXY_UNUSABLE);
+		fail(unusable);
 		return;
 	}
 
