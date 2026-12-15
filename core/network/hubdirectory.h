@@ -86,8 +86,14 @@ class HubDirectory {
 		/** The source addresses DirectoryHub::listedBy indexes. */
 		const std::vector<std::string>& mergedFrom() const { return mergedSources; }
 
-		/** Fetch what is due at 'now' (seconds since the epoch), or every source with 'force'. */
+		/**
+		 * Fetch what is due at 'now' (seconds since the epoch), or every source with
+		 * 'force'. While webWaits(), nothing is fetched until resume().
+		 */
 		void refresh(bool force, uint64_t now);
+
+		/** Make the fetches held back while webWaits(); nothing where none were. */
+		void resume(uint64_t now);
 
 		/** @return whether the sources changed. A source already listed is not added again. */
 		bool add(const std::string& url, uint64_t now);
@@ -154,6 +160,8 @@ class HubDirectory {
 
 		std::vector<Source> list;
 		int stored = 0;
+		bool held = false;
+		bool heldForce = false;
 
 		/* By address, apart from the sources, so one removed mid-fetch can be let go. */
 		std::map<std::string, std::unique_ptr<Fetch>> fetches;

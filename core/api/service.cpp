@@ -1282,6 +1282,13 @@ void QuickDC::Api::Service::checkStatus()
 
 	if (statusTold && same(*statusTold, now)) return;
 	statusTold = now;
+
+	/* Tor's state is part of the status, so this is where it is seen to have connected. */
+	if (core.config && !webWaits(*core.config))
+	{
+		if (directory) directory->resume(static_cast<uint64_t>(time(0)));
+		if (updater) updater->resume();
+	}
 	publish(coreStatus(0));
 }
 

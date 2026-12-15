@@ -35,3 +35,8 @@ const char* QuickDC::webProxyUnusable(const Preferences& config)
 {
 	return torMode(config) ? torUnusable(config) : QUICKDC_WEBPROXY_UNUSABLE;
 }
+
+bool QuickDC::webWaits(const Preferences& config)
+{
+	return torMode(config) && Settings::read(config, Settings::BuiltInTor) && !torRoute(config, "web");
+}

@@ -37,6 +37,12 @@ std::optional<Samurai::IO::Net::ProxySettings> webProxy(const Preferences& confi
 /** Why webProxy() gave nothing, in words: the setting, or in Tor mode, Tor. */
 const char* webProxyUnusable(const Preferences& config);
 
+/**
+ * Whether web requests are to wait rather than fail: in Tor mode, until QuickDC's
+ * own Tor has connected. Api::Service has what waited resume once it has.
+ */
+bool webWaits(const Preferences& config);
+
 }
 
 #endif // HAVE_QUICKDC_WEBPROXY_H

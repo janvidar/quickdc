@@ -722,6 +722,13 @@ void QuickDC::HubDirectory::fetch(Source& source, uint64_t now)
 
 void QuickDC::HubDirectory::refresh(bool force, uint64_t now)
 {
+	if (webWaits(config))
+	{
+		held = true;
+		heldForce = heldForce || force;
+		return;
+	}
+
 	bool started = false;
 	for (Source& source : list)
 	{
@@ -730,6 +737,14 @@ void QuickDC::HubDirectory::refresh(bool force, uint64_t now)
 		fetch(source, now);
 	}
 	if (started) sourcesChanged();
+}
+
+void QuickDC::HubDirectory::resume(uint64_t now)
+{
+	if (!held) return;
+	const bool force = heldForce;
+	held = heldForce = false;
+	refresh(force, now);
 }
 
 bool QuickDC::HubDirectory::add(const std::string& given, uint64_t now)
@@ -750,7 +765,11 @@ bool QuickDC::HubDirectory::add(const std::string& given, uint64_t now)
 	}
 
 	Source& added = list.back();
-	if (due(added, now)) fetch(added, now);
+	if (due(added, now))
+	{
+		if (webWaits(config)) held = true;
+		else fetch(added, now);
+	}
 	sourcesChanged();
 	return true;
 }

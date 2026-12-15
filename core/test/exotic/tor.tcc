@@ -22,6 +22,8 @@
 #include "network/adc/adccommon.h"
 #include "network/adc/cid.h"
 #include "network/webproxy.h"
+#include "network/hubdirectory.h"
+#include "update/updater.h"
 
 #include "faketor.h"
 #include "spareport.h"
@@ -38,6 +40,7 @@
 #include <samurai/posix.h>
 
 #include <chrono>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -208,6 +211,71 @@ EXO_TEST(tor_web_requests_go_through_tor,
 	QuickDC::setNetworkMode(config, QuickDC::NetworkMode::Passive);
 	const auto web = QuickDC::webProxy(config);
 	EXO_ASSERT(web && web->getKind() == ProxySettings::Kind::Http);
+	return 1;
+});
+
+/* A hub list asked for before our own Tor has connected waits for it, rather than failing until the next retry. */
+EXO_TEST(tor_a_hub_list_waits_for_our_own_tor,
+{
+	Samurai::EventLoop loop;
+	FakeSocks tor(loop);
+	if (!tor.listen()) EXO_SKIP("cannot listen");
+
+	QuickDC::Preferences config(scratch("waits.conf"));
+	config.setNumber("Hublists", "Total", 1);
+	config.setString("Hublists", "List 0", "http://hublist.example.invalid/hubs.xml");
+	QuickDC::setNetworkMode(config, QuickDC::NetworkMode::Tor);
+	config.setBool("Network", "Built-in Tor", true);
+	QuickDC::HubDirectory directory(loop, config, "", [] { }, [] { });
+
+	directory.resume(1769000000);
+	directory.refresh(true, 1769000000);
+	const bool waited = !directory.sources()[0].fetching && directory.sources()[0].error.empty();
+
+	QuickDC::setBuiltInTorSocks(config, tor.address());
+	directory.resume(1769000000);
+	const bool fetching = directory.sources()[0].fetching;
+	const bool asked = pump(loop, [&] { return tor.to("hublist.example.invalid") != nullptr; });
+	QuickDC::setBuiltInTorSocks(config, "");
+
+	EXO_ASSERT(waited);
+	EXO_ASSERT(fetching && asked);
+	return 1;
+});
+
+/* So does the update check: a person asking is told why, and it is made once Tor has connected, not a day later. */
+EXO_TEST(tor_an_update_check_waits_for_our_own_tor,
+{
+	Samurai::EventLoop loop;
+	FakeSocks tor(loop);
+	if (!tor.listen()) EXO_SKIP("cannot listen");
+
+	const std::string home = scratch("updates");
+	std::filesystem::create_directories(home);
+	QuickDC::Preferences config(home + "/quickdc.conf");
+	config.setString("Updates", "Channel", "test");
+	config.setString("Updates", "Feed", "http://127.0.0.1:1");
+	QuickDC::setNetworkMode(config, QuickDC::NetworkMode::Tor);
+	config.setBool("Network", "Built-in Tor", true);
+
+	std::vector<std::string> failures;
+	QuickDC::Update::Updater updater(loop, config, home, "0.1.0", [&](const QuickDC::Api::Event& event) {
+		if (const auto* failed = event.as<QuickDC::Api::Events::UpdateFailed>()) failures.push_back(failed->reason);
+	});
+
+	updater.check();
+	const bool told = failures.size() == 1 && failures[0] == QUICKDC_TOR_NOT_READY;
+
+	/* The test channel's feed is on the loopback, which no proxy is asked for: refused there, past the wait. */
+	QuickDC::setBuiltInTorSocks(config, tor.address());
+	updater.resume();
+	const bool asked = pump(loop, [&] { return failures.size() == 2; }) && failures[1] != QUICKDC_TOR_NOT_READY;
+	QuickDC::setBuiltInTorSocks(config, "");
+	std::error_code ec;
+	std::filesystem::remove_all(home, ec);
+
+	EXO_ASSERT(told);
+	EXO_ASSERT(asked);
 	return 1;
 });
 

@@ -122,6 +122,13 @@ void QuickDC::Update::Updater::check()
 	begin(true);
 }
 
+void QuickDC::Update::Updater::resume()
+{
+	if (!held) return;
+	held = false;
+	begin(false);
+}
+
 void QuickDC::Update::Updater::schedule(std::chrono::milliseconds after)
 {
 	/* Kept alive a while: this runs from inside the timer's own callback. */
@@ -179,6 +186,14 @@ void QuickDC::Update::Updater::begin(bool asked)
 	if (!parsed.isValid())
 	{
 		fail(Why::Invalid, "the feed address " + url + " is not a URL");
+		return;
+	}
+
+	/* Not a failure to wait a day over: asked again as soon as Tor has connected. */
+	if (webWaits(config))
+	{
+		held = true;
+		if (asked) publish(Api::Events::UpdateFailed{Why::Unreachable, webProxyUnusable(config)});
 		return;
 	}
 

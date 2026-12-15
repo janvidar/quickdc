@@ -59,6 +59,9 @@ class Updater final : private Samurai::IO::Net::HTTP::RequestEventHandler,
 		/** Check now, as asked by a person: a reason not to is said rather than kept quiet. */
 		void check();
 
+		/** Make the check held back while webWaits(); nothing where none was. */
+		void resume();
+
 		/** Where packages are kept. */
 		std::string directory() const;
 
@@ -111,6 +114,7 @@ class Updater final : private Samurai::IO::Net::HTTP::RequestEventHandler,
 		std::unique_ptr<Samurai::Timer> retiredTimer;
 
 		Stage stage = Stage::Idle;
+		bool held = false;
 		std::string channel;
 		std::optional<Feed> offer;
 		std::string offerPath;
