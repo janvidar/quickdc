@@ -208,7 +208,8 @@ if(QDC_SHELL_TESTS)
             "lossy_link|lossy|lossy|"
             "link_cut|link-cut|link-cut|"
             "router_restart|link-reboot|link-cut|"
-            "tor_leaks|tor-sealed|tor-leaks|")
+            "tor_leaks|tor-sealed|tor-leaks|"
+            "tor_onions|tor-onions|tor-onions|")
         string(REPLACE "|" ";" parts "${spec}")
         list(GET parts 0 test)
         list(GET parts 1 topology)

@@ -1,0 +1,11 @@
+# Two clients in Tor mode, each behind a home router of its own and sealed so
+# that only Tor reaches out (run.sh, seal=on), and a stand-in for the Tor
+# network on the wan. Nothing but onion addresses can bring them together.
+net wan
+net home1
+net home2
+node r1  router wan.11 home1.254 nat=home
+node r2  router wan.12 home2.254 nat=home
+node tor tor    wan.40
+node a   client home1.10 seal=on
+node b   client home2.10 seal=on

@@ -1,0 +1,49 @@
+# Onion to onion: a runs a hub, which is an onion service of its own, and joins
+# it; b joins it at its onion address. Each sees the other's peer onion, which
+# is not the hub's, and they chat, search and download from each other - every
+# connection to an onion address. run.sh fails the run if either tried to reach
+# anything but Tor.
+
+preset application Network Mode tor
+preset application Network "Tor program" ${TOR_PROGRAM}
+preset application Network Bind6 ""
+preset application Network Port 4111
+preset application Network "Reachability server" ""
+preset application Updates Enabled 0
+@a preset application "Local hub" Enabled 1
+@a preset application "Local hub" Join 1
+@a preset application User Nickname alice
+@b preset application User Nickname bob
+
+@a file share/a.bin 1M 41
+@a share share as files
+@b file share/b.bin 1M 42
+@b share share as files
+@a wait ShareStatus hashing=false files=1 timeout=30s
+@b wait ShareStatus hashing=false files=1 timeout=30s
+
+@a wait CoreStatus hubOnion!="" onion!="" timeout=30s remember HUB=hubOnion remember A=onion
+@b wait CoreStatus onion!="" timeout=30s remember B=onion
+@a wait LocalHubJoin joined!=0 timeout=30s remember J=joined
+@a name-hub $J as own
+
+@b open adc://$HUB:4111 as hub
+@b connect hub
+@b wait HubStatusChanged hub=hub status=LoggedIn timeout=30s
+@b wait UserUpdated hub=hub user.nick=alice user.onion=$A timeout=30s
+@a wait UserUpdated hub=own user.nick=bob user.onion=$B timeout=30s
+
+@b chat hub "hello from an onion"
+@a wait ChatReceived hub=own line.text="hello from an onion" line.from.nick=bob
+
+@b search a.bin as s1
+@b wait SearchResult hub=hub search=$s1 hit.user.nick=alice timeout=20s
+@b download hub a.bin from alice
+@b wait DownloadCompleted size=1048576 timeout=60s
+@b expect-file downloads/a.bin same-as ../a/share/a.bin
+
+@a search b.bin as s2
+@a wait SearchResult hub=own search=$s2 hit.user.nick=bob timeout=20s
+@a download own b.bin from bob
+@a wait DownloadCompleted size=1048576 timeout=60s
+@a expect-file downloads/b.bin same-as ../b/share/b.bin

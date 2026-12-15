@@ -19,7 +19,13 @@
  * client (cli/tests/net/run.sh): to FAKETOR_UPSTREAM, a SOCKS5 host:port, where
  * that is set, and otherwise straight to where each asks. "faketor --exit
  * HOST:PORT" is that SOCKS port alone, as the exit those clients go out through,
- * printing what each connection asked for. Onion addresses are not reached.
+ * printing what each connection asked for.
+ *
+ * With an upstream, the onion services ADD_ONION makes are reachable through the
+ * exit: each is offered to it over a connection that says "SERVE <id>" and stays
+ * open, the exit says "OPEN <ticket> <port>" on it for each connection asked for,
+ * and one is opened back to it that says "ACCEPT <ticket>" and is spliced to the
+ * service's target. Each then has a key and an address of its own per process.
  */
 
 #include <samurai/eventloop.h>
@@ -46,6 +52,8 @@
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <condition_variable>
+#include <map>
 #include <mutex>
 #include <thread>
 #endif
@@ -271,8 +279,131 @@ void splice(int a, int b)
 	::close(b);
 }
 
+bool readLine(int fd, std::string& line)
+{
+	line.clear();
+	char c;
+	while (readAll(fd, &c, 1))
+	{
+		if (c == '\n') return true;
+		line += c;
+		if (line.size() > 512) return false;
+	}
+	return false;
+}
+
+void log(FILE* to, const std::string& text)
+{
+	if (!to) return;
+	std::lock_guard<std::mutex> hold(printing);
+	std::fprintf(to, "%s\n", text.c_str());
+	std::fflush(to);
+}
+
+/* The exit's onion services: who serves each, and the connections opened back for them. */
+struct Onions {
+	std::mutex lock;
+	std::condition_variable arrived;
+	std::map<std::string, int> serving;
+	std::map<unsigned, int> accepted;
+	unsigned tickets = 0;
+} onions;
+
+/* At the exit: a connection to xxxx.onion:port, which its owner is asked to open. */
+int reachOnion(const std::string& host, uint16_t port)
+{
+	const std::string id = host.substr(0, host.size() - 6);
+	std::unique_lock<std::mutex> hold(onions.lock);
+	const auto found = onions.serving.find(id);
+	if (found == onions.serving.end()) return -1;
+
+	const unsigned ticket = ++onions.tickets;
+	const std::string ask = "OPEN " + std::to_string(ticket) + " " + std::to_string(port) + "\n";
+	if (!writeAll(found->second, ask.data(), ask.size())) return -1;
+	if (!onions.arrived.wait_for(hold, std::chrono::seconds(10), [&] { return onions.accepted.count(ticket) != 0; }))
+		return -1;
+	const int fd = onions.accepted[ticket];
+	onions.accepted.erase(ticket);
+	return fd;
+}
+
+/* At the exit: what an owner of onion services says, rather than a SOCKS request. */
+void owner(int fd, FILE* to)
+{
+	std::string line;
+	if (!readLine(fd, line))
+	{
+		::close(fd);
+		return;
+	}
+	if (line.compare(0, 6, "SERVE ") == 0)
+	{
+		const std::string id = line.substr(6);
+		{
+			std::lock_guard<std::mutex> hold(onions.lock);
+			onions.serving[id] = fd;
+		}
+		log(to, "serving " + id + ".onion");
+		char skip[256];
+		while (::read(fd, skip, sizeof(skip)) > 0) { }
+		std::lock_guard<std::mutex> hold(onions.lock);
+		if (onions.serving[id] == fd) onions.serving.erase(id);
+		::close(fd);
+		return;
+	}
+	if (line.compare(0, 7, "ACCEPT ") == 0)
+	{
+		std::lock_guard<std::mutex> hold(onions.lock);
+		onions.accepted[static_cast<unsigned>(std::strtoul(line.c_str() + 7, nullptr, 10))] = fd;
+		onions.arrived.notify_all();
+		return;
+	}
+	::close(fd);
+}
+
+/* On a client: an onion service of ours, offered to the exit; 'ports' maps its ports to their targets. */
+void offer(const std::string& upstream, const std::string& id, const std::map<unsigned, unsigned>& ports)
+{
+	std::thread([upstream, id, ports] {
+		std::string host, port;
+		if (!split(upstream, host, port)) return;
+		const int fd = dial(host, port);
+		if (fd < 0) return;
+		const std::string hello = "SERVE " + id + "\n";
+		std::string line;
+		if (writeAll(fd, hello.data(), hello.size()))
+			while (readLine(fd, line))
+			{
+				unsigned ticket = 0, asked = 0;
+				if (std::sscanf(line.c_str(), "OPEN %u %u", &ticket, &asked) != 2) continue;
+				std::thread([host, port, ports, ticket, asked] {
+					const int back = dial(host, port);
+					if (back < 0) return;
+					const std::string accept = "ACCEPT " + std::to_string(ticket) + "\n";
+					const auto target = ports.find(asked);
+					const int local = target == ports.end() ? -1 : dial("127.0.0.1", std::to_string(target->second));
+					if (local < 0 || !writeAll(back, accept.data(), accept.size()))
+					{
+						if (local >= 0) ::close(local);
+						::close(back);
+						return;
+					}
+					splice(back, local);
+				}).detach();
+			}
+		::close(fd);
+	}).detach();
+}
+
 void carry(int fd, std::string upstream, FILE* log)
 {
+	uint8_t first = 0;
+	if (::recv(fd, &first, 1, MSG_PEEK) == 1 && first != 5)
+	{
+		owner(fd, log);
+		return;
+	}
+
 	std::string host;
 	uint16_t port = 0;
 	if (!request(fd, host, port))
@@ -282,7 +413,8 @@ void carry(int fd, std::string upstream, FILE* log)
 	}
 
 	int out = -1;
-	if (host.size() > 6 && host.compare(host.size() - 6, 6, ".onion") == 0) out = -1;
+	const bool onion = host.size() > 6 && host.compare(host.size() - 6, 6, ".onion") == 0;
+	if (onion && upstream.empty()) out = reachOnion(host, port);
 	else if (upstream.empty()) out = dial(host, std::to_string(port));
 	else
 	{
@@ -295,12 +427,7 @@ void carry(int fd, std::string upstream, FILE* log)
 		}
 	}
 
-	if (log)
-	{
-		std::lock_guard<std::mutex> hold(printing);
-		std::fprintf(log, "%s %s:%u\n", out >= 0 ? "connected" : "failed", host.c_str(), port);
-		std::fflush(log);
-	}
+	Socks::log(log, std::string(out >= 0 ? "connected " : "failed ") + host + ":" + std::to_string(port));
 	if (out < 0)
 	{
 		reply(fd, 4);
@@ -323,6 +450,37 @@ void serve(int listener, std::string upstream, FILE* log)
 
 }
 #endif
+
+/* The address of a key: FAKETOR's is faketor.h's FakeTor::service(), any other one made from it. */
+std::string serviceFor(const std::string& key)
+{
+	if (key == "FAKETOR") return "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz2345";
+	static const char base32[] = "abcdefghijklmnopqrstuvwxyz234567";
+	std::string service;
+	uint64_t hash = 14695981039346656037ull;
+	for (const char c : key) hash = (hash ^ static_cast<uint8_t>(c)) * 1099511628211ull;
+	for (int n = 0; n < 56; n++)
+	{
+		hash = (hash ^ static_cast<uint64_t>(n)) * 1099511628211ull;
+		service += base32[(hash >> 27) % 32];
+	}
+	return service;
+}
+
+/* ADD_ONION's Port=VIRTUAL,127.0.0.1:TARGET, each of them. */
+std::map<unsigned, unsigned> targets(const std::string& line)
+{
+	std::map<unsigned, unsigned> out;
+	for (size_t at = line.find("Port="); at != std::string::npos; at = line.find("Port=", at + 5))
+	{
+		const size_t comma = line.find(',', at);
+		const size_t colon = line.find(':', comma == std::string::npos ? at : comma);
+		if (comma == std::string::npos || colon == std::string::npos) continue;
+		out[static_cast<unsigned>(std::strtoul(line.c_str() + at + 5, nullptr, 10))]
+			= static_cast<unsigned>(std::strtoul(line.c_str() + colon + 1, nullptr, 10));
+	}
+	return out;
+}
 
 class Listener : public Samurai::IO::Net::ServerSocketEventHandler
 {
@@ -363,6 +521,8 @@ class Session : public Samurai::IO::Net::SocketEventHandler, public Samurai::Tim
 			std::string cookieFile;
 			uint16_t socks = 0;
 			bool drop = false;
+			/* FAKETOR_UPSTREAM: where onion services are offered, and what makes their keys our own. */
+			std::string upstream;
 		};
 
 		Session(Samurai::EventLoop& loop, const Shared& shared, std::shared_ptr<Samurai::IO::Net::Socket> socket)
@@ -445,15 +605,20 @@ class Session : public Samurai::IO::Net::SocketEventHandler, public Samurai::Tim
 				if (line.find("NEW:ED25519-V3") != std::string::npos)
 				{
 					static int made = 0;
-					key = ++made == 1 ? std::string("FAKETOR") : "FAKETOR" + std::to_string(made);
+					made++;
+					if (!shared.upstream.empty())
+						key = "FAKETOR" + std::to_string(Samurai::OS::getProcessID()) + "x" + std::to_string(made);
+					else key = made == 1 ? std::string("FAKETOR") : "FAKETOR" + std::to_string(made);
 				}
 				else
 				{
 					const size_t at = line.find("ED25519-V3:");
 					if (at != std::string::npos) key = line.substr(at + 11, line.find(' ', at) - at - 11);
 				}
-				std::string service = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz2345";
-				if (key.size() > 7) service[0] = "abcdefghijklmnopqrstuvwxyz234567"[std::atoi(key.c_str() + 7) % 32];
+				const std::string service = serviceFor(key);
+#if !defined(_WIN32)
+				if (!shared.upstream.empty()) Socks::offer(shared.upstream, service, targets(line));
+#endif
 				std::string reply = "250-ServiceID=" + service + "\r\n";
 				if (line.find("NEW:ED25519-V3") != std::string::npos) reply += "250-PrivateKey=ED25519-V3:" + key + "\r\n";
 				return send(reply + "250 OK\r\n");
@@ -546,8 +711,9 @@ int main(int argc, char** argv)
 	if (socks < 0) return 4;
 	shared.socks = Socks::portOf(socks);
 	const char* upstream = std::getenv("FAKETOR_UPSTREAM");
+	shared.upstream = upstream ? upstream : "";
 	FILE* log = std::fopen((data + "/../socks.log").c_str(), "a");
-	std::thread(Socks::serve, socks, std::string(upstream ? upstream : ""), log).detach();
+	std::thread(Socks::serve, socks, shared.upstream, log).detach();
 #endif
 	shared.drop = how == "drop";
 	Control control(loop, shared);
