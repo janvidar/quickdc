@@ -183,10 +183,32 @@ jobs:
     runs-on: macos-15
     steps: *build-steps
 
+  # Whether build (macos-15) was never given a machine: cancelled with no steps after waiting
+  # out GitHub's quarter of an hour. A run cancelled by a newer push is not, and a
+  # cancelled dependency reads as cancelled() everywhere after it, so this asks.
+  build_macos_unacquired:
+    name: macos-15 build not acquired?
+    needs: build_macos
+    if: ${{ always() && needs.build_macos.result == 'cancelled' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      fallback: ${{ steps.ask.outputs.fallback }}
+    steps:
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB: build (macos-15)
+        run: |
+          fallback=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.name == env.JOB) | ((.steps | length) == 0 and ((.completed_at | fromdate) - (.created_at | fromdate)) >= 840)')
+          echo "fallback=${fallback:-false}" >> "$GITHUB_OUTPUT"
+
   build_macos_intel:
     name: build (macos-15-intel)
-    needs: build_macos
-    if: ${{ !cancelled() && needs.build_macos.result == 'cancelled' }}
+    needs: build_macos_unacquired
+    if: ${{ always() && needs.build_macos_unacquired.outputs.fallback == 'true' }}
     runs-on: macos-15-intel
     steps: *build-steps
 
@@ -195,10 +217,32 @@ jobs:
     runs-on: macos-15
     steps: *sanitizer-steps
 
+  # Whether sanitizers (macos-15) was never given a machine: cancelled with no steps after waiting
+  # out GitHub's quarter of an hour. A run cancelled by a newer push is not, and a
+  # cancelled dependency reads as cancelled() everywhere after it, so this asks.
+  sanitizers_macos_unacquired:
+    name: macos-15 sanitizers not acquired?
+    needs: sanitizers_macos
+    if: ${{ always() && needs.sanitizers_macos.result == 'cancelled' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      fallback: ${{ steps.ask.outputs.fallback }}
+    steps:
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB: sanitizers (macos-15)
+        run: |
+          fallback=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.name == env.JOB) | ((.steps | length) == 0 and ((.completed_at | fromdate) - (.created_at | fromdate)) >= 840)')
+          echo "fallback=${fallback:-false}" >> "$GITHUB_OUTPUT"
+
   sanitizers_macos_intel:
     name: sanitizers (macos-15-intel)
-    needs: sanitizers_macos
-    if: ${{ !cancelled() && needs.sanitizers_macos.result == 'cancelled' }}
+    needs: sanitizers_macos_unacquired
+    if: ${{ always() && needs.sanitizers_macos_unacquired.outputs.fallback == 'true' }}
     runs-on: macos-15-intel
     steps: *sanitizer-steps
 
