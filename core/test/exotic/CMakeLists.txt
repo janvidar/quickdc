@@ -90,6 +90,7 @@ set(QUICKDC_EXOTIC_TESTS
     update.tcc
     webproxy.tcc
     tor.tcc
+    onionservice.tcc
     networkwatch.tcc)
 
 foreach(input IN LISTS QUICKDC_EXOTIC_TESTS)

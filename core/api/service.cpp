@@ -19,6 +19,7 @@
 #include "network/dropcheck.h"
 #include "network/webproxy.h"
 #include "network/tor.h"
+#include "network/onionservice.h"
 #include "network/hublist.h"
 #include "api/hub.h"
 #include "chat/archive.h"
@@ -1239,6 +1240,13 @@ QuickDC::Api::Events::CoreStatus QuickDC::Api::Service::listening() const
 	}
 
 	status.localHub = core.localHub && core.localHub->enabled && (status.tcp || status.tcp6);
+
+	if (core.onion && core.onion->started())
+	{
+		status.onion = core.onion->address();
+		status.onionPort = status.onion.empty() ? 0 : core.onion->wanted().port;
+		status.onionProblem = core.onion->problem();
+	}
 	return status;
 }
 
@@ -1247,7 +1255,8 @@ void QuickDC::Api::Service::checkStatus()
 	const Events::CoreStatus now = listening();
 	const auto same = [](const Events::CoreStatus& a, const Events::CoreStatus& b) {
 		return a.port == b.port && a.configuredPort == b.configuredPort && a.udpPort == b.udpPort && a.tcp == b.tcp && a.tcp6 == b.tcp6 && a.udp == b.udp
-			&& a.udp6 == b.udp6 && a.localHub == b.localHub;
+			&& a.udp6 == b.udp6 && a.localHub == b.localHub
+			&& a.onion == b.onion && a.onionPort == b.onionPort && a.onionProblem == b.onionProblem;
 	};
 
 	reconcileLocalJoin();

@@ -1261,6 +1261,11 @@ struct CoreStatus {
 	bool udp6 = false;
 	/** The core's own hub is on and takes logins on 'port'. */
 	bool localHub = false;
+	/** In Tor mode, "xxxx.onion" while the onion service is up, reached on 'onionPort'; empty otherwise. */
+	std::string onion;
+	uint16_t onionPort = 0;
+	/** In Tor mode, why there is no onion service, in words; empty where there is one or none is wanted. */
+	std::string onionProblem;
 };
 
 struct ConnectionsSnapshot {

@@ -119,6 +119,12 @@ inline constexpr Text   WebProxy                {"Network", "Web proxy", ""};
 inline constexpr Text   ReachabilityServer      {"Network", "Reachability server", ""};
 /** Tor's SOCKS port, host:port, for Tor mode; see network/tor.h. */
 inline constexpr Text   TorProxy                {"Network", "Tor proxy", "127.0.0.1:9050"};
+/** Tor's control port, host:port, where the onion service is asked for; see network/onionservice.h. */
+inline constexpr Text   TorControl              {"Network", "Tor control", "127.0.0.1:9051"};
+/** For a control port that wants HASHEDPASSWORD; the cookie file needs none. */
+inline constexpr Text   TorControlPassword      {"Network", "Tor control password", ""};
+/** The onion service's key as Tor made it, so that its address stays the same. Secret. */
+inline constexpr Text   OnionKey                {"Network", "Onion key", ""};
 /** How much of getting connected is worked out; see api/networkmode.h. Absent until settled. */
 inline constexpr Text   ConnectionMode          {"Network", "Mode", ""};
 inline constexpr Number Slots                   {"Network", "Slots", 3};

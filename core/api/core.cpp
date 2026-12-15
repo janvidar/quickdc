@@ -28,6 +28,7 @@
 #include "config/settings.h"
 #include "network/connectionmanager.h"
 #include "network/tor.h"
+#include "network/onionservice.h"
 #include "network/adc/client/adcclientsession.h"
 #include "network/dc/clientsession.h"
 #include "network/downloadqueue.h"
@@ -598,6 +599,13 @@ class QuickDC::Core::Automation : public AutomationState, private PreferencesLis
 		void measure(const NetworkPlan& plan);
 		void reroute();
 
+	public:
+		/** Have the onion service be what the configuration and the peer port say: up in Tor mode, down otherwise. */
+		void applyOnion();
+		void onionChanged();
+
+	private:
+
 		Subscription watched;
 		Subscription watchedSession;
 		NetworkPlan applied;
@@ -666,6 +674,41 @@ void QuickDC::Core::Automation::reroute()
 	for (Connection* peer : peers) core->connections->remove(peer);
 }
 
+void QuickDC::Core::Automation::applyOnion()
+{
+	if (!core->onion || !core->config) return;
+
+	const Preferences& config = *core->config;
+	if (!torMode(config) || !core->server || !core->server->listening(false))
+	{
+		core->onion->stop();
+		return;
+	}
+
+	OnionService::Wanted wanted;
+	wanted.control = Settings::read(config, Settings::TorControl);
+	wanted.password = Settings::read(config, Settings::TorControlPassword);
+	wanted.key = config.peekString(Settings::OnionKey.group, Settings::OnionKey.key, "");
+	wanted.port = Settings::peerPort(config);
+	wanted.target = core->server->boundPort();
+	core->onion->start(wanted);
+}
+
+/* Tor's key is kept the moment it is given: the address is what users were told. */
+void QuickDC::Core::Automation::onionChanged()
+{
+	if (!core->onion || !core->config) return;
+
+	const std::string& key = core->onion->key();
+	if (!key.empty() && key != core->config->peekString(Settings::OnionKey.group, Settings::OnionKey.key, ""))
+	{
+		core->config->setString(Settings::OnionKey.group, Settings::OnionKey.key, key);
+		core->config->write();
+	}
+
+	if (core->hubs) core->hubs->requestClientInfoUpdate();
+}
+
 void QuickDC::Core::Automation::reconcile()
 {
 	if (!networkChanged && !identityChanged && !localHubChanged) return;
@@ -705,6 +748,9 @@ void QuickDC::Core::Automation::reconcile()
 
 		applied = plan;
 	}
+
+	/* The control port and its password are not in the plan, and the port bound may have moved. */
+	if (networkChanged) applyOnion();
 
 	/* Throttled there, so a burst of changes is one update to every hub. */
 	if (tellHubs && core->hubs) core->hubs->requestClientInfoUpdate();
@@ -823,6 +869,9 @@ QuickDC::Core::Core(const Home& home)
 	 * started, and it is what a front end attaches to and what the probes hand a
 	 * challenge to. Only the measuring is conditional.
 	 */
+	onion = new OnionService(eventLoop, [this] { automation->onionChanged(); });
+	automation->applyOnion();
+
 	dropcheck = new DropCheck(eventLoop, &automation->dropcheck);
 	dropRefresh = new Samurai::Timer(eventLoop, &automation->dropcheck, DROP_REFRESH_TICK, false);
 
@@ -958,6 +1007,9 @@ QuickDC::Core::~Core()
 	delete dropcheck; dropcheck = 0;
 
 	delete portforward; portforward = 0;
+
+	/* Before the automation its callback reaches into. */
+	delete onion; onion = nullptr;
 
 	delete automation; automation = 0;
 

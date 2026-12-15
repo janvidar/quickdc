@@ -61,6 +61,7 @@ class DCServer;
 class HubManager;
 class DropCheck;
 class PortForward;
+class OnionService;
 class Reachability;
 class SearchTokens;
 class Preferences;
@@ -229,6 +230,9 @@ class Core {
 		 * getExternalPort() and getExternalAddress() to show what state it is in -
 		 * which is why this is reachable rather than private.
 		 */
+		/** The peer port as an onion service, in Tor mode; null in a core with no server. See docs/tor.md. */
+		OnionService* onion = nullptr;
+
 		PortForward* portforward;
 		Samurai::TimeStamp startup;
 		QuickDC::SecurityManager* securityManager;

@@ -24,6 +24,7 @@ set(QUICKDC_SOURCES
     network/hublist.cpp
     network/webproxy.cpp
     network/tor.cpp
+    network/onionservice.cpp
     update/feed.cpp
     update/install.cpp
     update/keys.cpp
