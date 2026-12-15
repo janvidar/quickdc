@@ -27,6 +27,7 @@
 #include "config/migrations.h"
 #include "config/settings.h"
 #include "network/connectionmanager.h"
+#include "network/tor.h"
 #include "network/adc/client/adcclientsession.h"
 #include "network/dc/clientsession.h"
 #include "network/downloadqueue.h"
@@ -647,11 +648,14 @@ void QuickDC::Core::Automation::measure(const NetworkPlan& plan)
 }
 
 /*
- * Into Tor mode or out of it, what is connected went the other way: hubs connect
- * again by the new route, and peers are let go, to be dialled again when asked.
+ * Into Tor mode or out of it, what is connected went the other way: the identity
+ * is the mode's own, the file list says so, hubs connect again by the new route,
+ * and peers are let go, to be dialled again when asked.
  */
 void QuickDC::Core::Automation::reroute()
 {
+	if (core->identity && core->config) core->identity->use(QuickDC::torMode(*core->config));
+	if (core->shares) core->shares->createFileLists(core->hash && core->hash->isBusy());
 	if (core->hubs) core->hubs->reroute();
 	if (!core->connections) return;
 

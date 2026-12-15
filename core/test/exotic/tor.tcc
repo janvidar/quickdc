@@ -18,6 +18,7 @@
 #include "config/preferences.h"
 #include "config/settings.h"
 #include "network/tor.h"
+#include "network/adc/cid.h"
 #include "network/webproxy.h"
 
 #include "spareport.h"
@@ -468,5 +469,55 @@ EXO_TEST(tor_an_nmdc_hub_is_not_connected_to,
 	EXO_ASSERT(tor.accepted == 0 && direct.accepted == 0);
 	EXO_ASSERT(!listener.errors.empty());
 	EXO_ASSERT(listener.errors.back().find("NMDC") != std::string::npos);
+	return 1;
+});
+
+/* Tor mode is somebody else: an identity of its own, kept, and never the other one. */
+EXO_TEST(tor_has_an_identity_of_its_own,
+{
+	Fixture f("127.0.0.1:9050", QuickDC::NetworkMode::Passive);
+	QuickDC::Preferences& config = *f.core->config;
+	const std::string clear = f.core->identity->getCID();
+	EXO_ASSERT(QuickDC::Settings::read(config, QuickDC::Settings::ClientId) == clear);
+
+	QuickDC::setNetworkMode(config, QuickDC::NetworkMode::Tor);
+	f.core->run();
+	const std::string onion = f.core->identity->getCID();
+	EXO_ASSERT(f.core->identity->usingTor());
+	EXO_ASSERT(onion != clear);
+	EXO_ASSERT(ADC::CID::verifyCIDandPID(onion.c_str(), f.core->identity->getPID()));
+	EXO_ASSERT(QuickDC::Settings::read(config, QuickDC::Settings::ClientId) == onion);
+	EXO_ASSERT(QuickDC::Settings::read(config, QuickDC::Settings::TorPrivateId)
+		!= QuickDC::Settings::read(config, QuickDC::Settings::PrivateId));
+
+	QuickDC::setNetworkMode(config, QuickDC::NetworkMode::Passive);
+	f.core->run();
+	EXO_ASSERT(f.core->identity->getCID() == clear);
+	EXO_ASSERT(QuickDC::Settings::read(config, QuickDC::Settings::ClientId) == clear);
+
+	QuickDC::setNetworkMode(config, QuickDC::NetworkMode::Tor);
+	f.core->run();
+	EXO_ASSERT(f.core->identity->getCID() == onion);
+	return 1;
+});
+
+/* A core that starts in Tor mode starts as Tor's identity, and the next start is the same one. */
+EXO_TEST(tor_a_start_in_tor_mode_takes_the_tor_identity,
+{
+	std::string onion;
+	std::string cfg;
+	{
+		Fixture f("127.0.0.1:9050");
+		EXO_ASSERT(f.core->identity->usingTor());
+		onion = f.core->identity->getCID();
+		cfg = f.cfg;
+		f.cfg = scratch("unused.conf");
+	}
+
+	QuickDC::Preferences config(cfg);
+	ADC::CID again(config);
+	const bool same = again.usingTor() && onion == again.getCID();
+	Samurai::IO::File(cfg).remove();
+	EXO_ASSERT(same);
 	return 1;
 });

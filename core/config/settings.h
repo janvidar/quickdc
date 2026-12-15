@@ -137,7 +137,10 @@ inline constexpr Text   Description             {"User", "Description", PRODUCT 
 inline constexpr Text   Email                   {"User", "E-mail", ""};
 inline constexpr Text   Password                {"User", "Password", ""};
 inline constexpr Text   PrivateId               {"User", "Private ID", ""};
+/** The CID in use: Private ID's, or Tor private ID's in Tor mode. */
 inline constexpr Text   ClientId                {"User", "Client ID", ""};
+/** An identity of its own for Tor mode, so that nothing links it to the other; see network/tor.h. */
+inline constexpr Text   TorPrivateId            {"User", "Tor private ID", ""};
 
 /* [Updates]; Channel overrides the one the package was built for, Feed where it is asked. */
 inline constexpr Flag   UpdatesEnabled          {"Updates", "Enabled", true};

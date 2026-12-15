@@ -11,6 +11,7 @@
 #include "config/preferences.h"
 #include "api/core.h"
 #include "config/settings.h"
+#include "network/tor.h"
 #include <samurai/timestamp.h>
 #include <samurai/util/base32.h>
 #include <span>
@@ -85,13 +86,27 @@ bool ADC::CID::verifyCIDandPID(const char* cid, const char* pid) {
 }
 
 ADC::CID::CID(QuickDC::Preferences& config_) : config(config_) {
-	if (!load()) {
-		generate();
-		store();
+	if (!load(clear, QuickDC::Settings::PrivateId.key)) {
+		generate(clear);
+		store(clear, QuickDC::Settings::PrivateId.key);
 	}
+	use(QuickDC::torMode(config));
 }
 
 ADC::CID::~CID() {
+}
+
+void ADC::CID::use(bool tor) {
+	if (tor && onion.pid.empty() && !load(onion, QuickDC::Settings::TorPrivateId.key)) {
+		generate(onion);
+		store(onion, QuickDC::Settings::TorPrivateId.key);
+	}
+
+	active = tor ? &onion : &clear;
+	if (active->cid.empty()) return;
+
+	QuickDC::Settings::write(config, QuickDC::Settings::ClientId, active->cid);
+	config.write();
 }
 
 /*
@@ -102,7 +117,7 @@ ADC::CID::~CID() {
  * together they leave far too small a space to search. It comes from the system
  * CSPRNG instead, and the PID is no longer written to the log.
  */
-void ADC::CID::generate() {
+void ADC::CID::generate(Identity& into) {
 	QDBG("Generating CID...");
 
 	uint8_t raw_pid[Samurai::Crypto::Digest::TIGER_HASH_SIZE];
@@ -110,8 +125,8 @@ void ADC::CID::generate() {
 	{
 		/* A guessable identity is worse than refusing to invent one. */
 		QERR("No secure randomness available to generate a client identity");
-		cid.clear();
-		pid.clear();
+		into.cid.clear();
+		into.pid.clear();
 		return;
 	}
 
@@ -126,64 +141,57 @@ void ADC::CID::generate() {
 	tiger.update(raw_pid, sizeof(raw_pid));
 	tiger.digest().getFormattedString(Samurai::Crypto::Digest::HashValue::Format::Base32, cid_encoded, HASH);
 
-	pid = pid_encoded;
-	cid = cid_encoded;
+	into.pid = pid_encoded;
+	into.cid = cid_encoded;
 
 	/* The encoded private ID is the secret in the form it is stored in, so the
 	   scratch copy goes the same way as the raw bytes. */
 	OPENSSL_cleanse(raw_pid, sizeof(raw_pid));
 	OPENSSL_cleanse(pid_encoded, sizeof(pid_encoded));
 
-	QDBG("CID generated: %s", cid.c_str());
+	QDBG("CID generated: %s", into.cid.c_str());
 }
 
 
-bool ADC::CID::load() {
+bool ADC::CID::load(Identity& into, const char* key) {
 	QDBG("Loading CID from configuration file...");
-	
+
 	/*
 	 * Nothing stored is the ordinary case on a first run and says nothing worth
 	 * reporting. Something stored that is not the length of a CID does: it is an
 	 * identity that is about to be replaced.
 	 */
-	const std::string stored = QuickDC::Settings::read(config, QuickDC::Settings::PrivateId);
+	const std::string stored = config.peekString(QuickDC::Settings::PrivateId.group, key, "");
 	if (stored.size() != static_cast<size_t>(HASH - 1)) {
 		if (!stored.empty()) QERR("The stored private ID is not a valid CID; generating a new identity");
 		return false;
 	}
 
-	pid = stored;
-
-	if (!verify(pid.c_str())) {
-		pid.clear();
-		return false;
-	}
+	if (!verify(stored.c_str())) return false;
 
 	uint8_t pid_decoded[Samurai::Crypto::Digest::TIGER_HASH_SIZE] = { 0, };
-	Samurai::Util::base32_decode(pid, std::span<unsigned char>(pid_decoded, Samurai::Crypto::Digest::TIGER_HASH_SIZE));
+	Samurai::Util::base32_decode(stored, std::span<unsigned char>(pid_decoded, Samurai::Crypto::Digest::TIGER_HASH_SIZE));
 
 	char cid_encoded[HASH] = { 0, };
 	Samurai::Crypto::Digest::Tiger tiger;
 	tiger.update(pid_decoded, Samurai::Crypto::Digest::TIGER_HASH_SIZE);
 	tiger.digest().getFormattedString(Samurai::Crypto::Digest::HashValue::Format::Base32, cid_encoded, HASH);
-	cid = cid_encoded;
+	into.pid = stored;
+	into.cid = cid_encoded;
 
 	/* The CID is public; the PID is the secret behind it and is never logged. */
-	QDBG("CID loaded: %s", cid.c_str());
-	store();
+	QDBG("CID loaded: %s", into.cid.c_str());
 	return true;
 }
 
-bool ADC::CID::store() {
-	if (cid.empty() || pid.empty()) return false;
-	QDBG("Storing the identity for CID %s", cid.c_str());
+bool ADC::CID::store(const Identity& from, const char* key) {
+	if (from.cid.empty() || from.pid.empty()) return false;
+	QDBG("Storing the identity for CID %s", from.cid.c_str());
 
-	if (verifyCIDandPID(cid.c_str(), pid.c_str())) {
-		QuickDC::Settings::write(config, QuickDC::Settings::PrivateId, pid);
-		QuickDC::Settings::write(config, QuickDC::Settings::ClientId, cid);
+	if (verifyCIDandPID(from.cid.c_str(), from.pid.c_str())) {
+		config.setString(QuickDC::Settings::PrivateId.group, key, from.pid);
 		config.write();
 		return true;
 	}
 	return false;
 }
-
