@@ -325,6 +325,7 @@ bool ADC::CmdInfo::invoke(ADC::Command* cmd) {
 		INF_APPLY_STRING("SU", setSupports);
 		INF_APPLY_STRING("I4", setAddressIPv4);
 		INF_APPLY_STRING("I6", setAddressIPv6);
+		INF_APPLY_STRING("OA", setOnion);
 		INF_APPLY_INT("U4", setPortIPv4, port_ipv4);
 		INF_APPLY_INT("U6", setPortIPv6, port_ipv6);
 

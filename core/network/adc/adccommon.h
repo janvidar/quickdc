@@ -39,6 +39,7 @@ typedef uint32_t sid_t;
 #define ADC_EXT_ZLIF                    "ZLIF" /* full compressed connection (zon, zoff) */
 #define ADC_EXT_PFSR                    "PFSR" /* partial file sharing (PSR) */
 #define ADC_EXT_NATT                    "NATT" /* p2p: NAT traversal for two passive clients */
+#define ADC_EXT_ONIO                    "ONIO" /* p2p: dials onion addresses, and is reached at OA where it has one; docs/tor.md */
 
 /*
  * The same two extensions as their drafts named them in SU, and the names most of

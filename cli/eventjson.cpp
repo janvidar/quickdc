@@ -393,6 +393,7 @@ Value user(const Api::User& u)
 		{"userAgent", u.userAgent},
 		{"addressIPv4", u.addressIPv4},
 		{"addressIPv6", u.addressIPv6},
+		{"onion", u.onion},
 		{"keyprint", u.keyprint},
 		{"sourceId", u.sourceId},
 		{"sharedBytes", u.sharedBytes},

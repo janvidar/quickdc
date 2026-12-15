@@ -229,6 +229,7 @@ QuickDC::Api::User converted(const QuickDC::User* user)
 	out.userAgent   = text(user->getUserAgent());
 	out.addressIPv4 = text(user->getAddressIPv4());
 	out.addressIPv6 = text(user->getAddressIPv6());
+	out.onion = text(user->getOnion());
 	out.keyprint    = text(user->getKeyprint());
 
 	/* An NMDC user has no client ID, and a source names them by nickname. */

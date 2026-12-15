@@ -18,9 +18,12 @@
 #include "config/preferences.h"
 #include "config/settings.h"
 #include "network/tor.h"
+#include "network/onionservice.h"
+#include "network/adc/adccommon.h"
 #include "network/adc/cid.h"
 #include "network/webproxy.h"
 
+#include "faketor.h"
 #include "spareport.h"
 
 #include <samurai/io/file.h>
@@ -63,151 +66,14 @@ bool pump(Samurai::EventLoop& loop, Fn done, int timeout_ms = 5000)
 	return true;
 }
 
-/* SOCKS5 with username and password (RFC 1928, 1929), CONNECT only, as Tor speaks it. */
-class FakeSocks :
-	public Samurai::IO::Net::ServerSocketEventHandler,
-	public Samurai::IO::Net::SocketEventHandler
+using FakeSocks = FakeTor::Socks;
+using Direct = FakeTor::Counter;
+
+/* What came through the tunnel of the latest connection, once it was up. */
+std::string tunnelled(const FakeSocks& tor)
 {
-	public:
-		struct Request {
-			std::string host;
-			uint16_t port = 0;
-			std::string user;
-		};
-
-		explicit FakeSocks(Samurai::EventLoop& loop) : loop(loop) { }
-
-		bool listen()
-		{
-			Samurai::IO::Net::InetSocketAddress at(Samurai::IO::Net::InetAddress("127.0.0.1"), 0);
-			server = Samurai::IO::Net::ServerSocket::create(loop, this, at);
-			return server && server->listen();
-		}
-
-		uint16_t port() const { return server ? server->getLocalPort() : 0; }
-		std::string address() const { return "127.0.0.1:" + std::to_string(port()); }
-
-		std::vector<Request> requests;
-		/* What came through the tunnel of the latest connection, once it was up. */
-		std::string tunnelled;
-		size_t accepted = 0;
-		size_t closed = 0;
-
-		void send(const std::string& bytes)
-		{
-			if (peer) peer->write(bytes.data(), bytes.size());
-		}
-
-		void EventAcceptError(const Samurai::IO::Net::ServerSocket*, const char*) override { }
-		void EventAcceptSocket(const Samurai::IO::Net::ServerSocket*,
-			std::shared_ptr<Samurai::IO::Net::Socket> socket) override
-		{
-			peer = socket;
-			peer->setEventHandler(this);
-			state = State::Greeting;
-			buffer.clear();
-			tunnelled.clear();
-			accepted++;
-		}
-
-		void EventHostLookup(const Samurai::IO::Net::Socket*) override { }
-		void EventHostFound(const Samurai::IO::Net::Socket*) override { }
-		void EventConnecting(const Samurai::IO::Net::Socket*) override { }
-		void EventConnected(const Samurai::IO::Net::Socket*) override { }
-		void EventTimeout(const Samurai::IO::Net::Socket*) override { }
-		void EventDisconnected(const Samurai::IO::Net::Socket*) override { closed++; }
-		void EventCanWrite(const Samurai::IO::Net::Socket*) override { }
-		void EventTLSConnected(const Samurai::IO::Net::Socket*) override { }
-		void EventTLSDisconnected(const Samurai::IO::Net::Socket*) override { }
-		void EventError(const Samurai::IO::Net::Socket*, Samurai::IO::Net::SocketError, const char*) override { }
-
-		void EventDataAvailable(const Samurai::IO::Net::Socket* from) override
-		{
-			if (from != peer.get()) return;
-			for (;;)
-			{
-				char buf[4096];
-				size_t got = 0;
-				std::error_code ec;
-				if (peer->read(buf, sizeof(buf), got, ec) != Samurai::IO::ReadResult::Ok || !got) break;
-				buffer.append(buf, got);
-			}
-			while (step()) { }
-		}
-
-	private:
-		enum class State { Greeting, Login, Request, Tunnel };
-
-		bool step()
-		{
-			const auto byte = [this](size_t at) { return static_cast<uint8_t>(buffer[at]); };
-			switch (state)
-			{
-				case State::Greeting:
-				{
-					if (buffer.size() < 2 || buffer.size() < 2u + byte(1)) return false;
-					bool login = false;
-					for (size_t n = 0; n < byte(1); n++) login = login || byte(2 + n) == 0x02;
-					buffer.erase(0, 2 + byte(1));
-					send(std::string("\x05", 1) + std::string(1, login ? '\x02' : '\x00'));
-					state = login ? State::Login : State::Request;
-					if (!login) requests.emplace_back();
-					return true;
-				}
-				case State::Login:
-				{
-					if (buffer.size() < 2 || buffer.size() < 3u + byte(1)) return false;
-					const size_t ulen = byte(1);
-					const size_t plen = byte(2 + ulen);
-					if (buffer.size() < 3 + ulen + plen) return false;
-					Request request;
-					request.user = buffer.substr(2, ulen);
-					requests.push_back(request);
-					buffer.erase(0, 3 + ulen + plen);
-					send(std::string("\x01\x00", 2));
-					state = State::Request;
-					return true;
-				}
-				case State::Request:
-				{
-					if (buffer.size() < 5) return false;
-					size_t length = 0;
-					std::string host;
-					if (byte(3) == 0x03)
-					{
-						length = 4 + 1 + byte(4) + 2;
-						if (buffer.size() < length) return false;
-						host = buffer.substr(5, byte(4));
-					}
-					else if (byte(3) == 0x01)
-					{
-						length = 4 + 4 + 2;
-						if (buffer.size() < length) return false;
-						host = std::to_string(byte(4)) + "." + std::to_string(byte(5)) + "."
-							+ std::to_string(byte(6)) + "." + std::to_string(byte(7));
-					}
-					else return false;
-					requests.back().host = host;
-					requests.back().port = static_cast<uint16_t>(byte(length - 2) << 8 | byte(length - 1));
-					buffer.erase(0, length);
-					send(std::string("\x05\x00\x00\x01\x00\x00\x00\x00\x00\x00", 10));
-					state = State::Tunnel;
-					return true;
-				}
-				case State::Tunnel:
-					tunnelled += buffer;
-					buffer.clear();
-					return false;
-			}
-			return false;
-		}
-
-		Samurai::EventLoop& loop;
-		std::shared_ptr<Samurai::IO::Net::ServerSocket> server;
-		std::shared_ptr<Samurai::IO::Net::Socket> peer;
-		State state = State::Greeting;
-		std::string buffer;
-};
+	return tor.streams.empty() ? std::string() : tor.streams.back()->tunnelled;
+}
 
 class Listener : public QuickDC::HubListener
 {
@@ -370,11 +236,11 @@ EXO_TEST(tor_a_hub_is_reached_through_tor,
 	QuickDC::Hub hub(*f.core, &listener, &url);
 	hub.connect();
 
-	EXO_ASSERT(pump(f.loop(), [&] { return tor.tunnelled.find("HSUP") != std::string::npos; }));
-	EXO_ASSERT(tor.requests.size() == 1);
-	EXO_ASSERT(tor.requests[0].host == "hub.example.invalid");
-	EXO_ASSERT(tor.requests[0].port == 4111);
-	EXO_ASSERT(tor.requests[0].user.find("hub adc://hub.example.invalid:4111") == 0);
+	EXO_ASSERT(pump(f.loop(), [&] { return tunnelled(tor).find("HSUP") != std::string::npos; }));
+	EXO_ASSERT(tor.accepted() == 1);
+	EXO_ASSERT(tor.streams[0]->host == "hub.example.invalid");
+	EXO_ASSERT(tor.streams[0]->port == 4111);
+	EXO_ASSERT(tor.streams[0]->user.find("hub adc://hub.example.invalid:4111") == 0);
 	return 1;
 });
 
@@ -383,7 +249,7 @@ EXO_TEST(tor_an_unusable_tor_address_connects_nothing,
 {
 	Fixture f("http://127.0.0.1:8118");
 
-	FakeSocks direct(f.loop());
+	Direct direct(f.loop());
 	if (!direct.listen()) EXO_SKIP("cannot listen");
 
 	Listener listener;
@@ -403,7 +269,7 @@ EXO_TEST(tor_a_direct_hub_connection_is_let_go_when_the_mode_changes,
 {
 	Fixture f("", QuickDC::NetworkMode::Passive);
 	FakeSocks tor(f.loop());
-	FakeSocks hubEnd(f.loop());
+	Direct hubEnd(f.loop());
 	if (!tor.listen() || !hubEnd.listen()) EXO_SKIP("cannot listen");
 	f.core->config->setString("Network", "Tor proxy", tor.address());
 
@@ -424,7 +290,7 @@ EXO_TEST(tor_a_direct_hub_connection_is_let_go_when_the_mode_changes,
 	EXO_ASSERT(pump(f.loop(), [&] { return hubEnd.closed == 1; }));
 	pump(f.loop(), [&] { return hubEnd.accepted > 1; }, 500);
 	EXO_ASSERT(hubEnd.accepted == 1);
-	EXO_ASSERT(tor.requests.empty());
+	EXO_ASSERT(tor.accepted() == 0);
 	return 1;
 });
 
@@ -441,13 +307,13 @@ EXO_TEST(tor_an_open_hub_is_asked_for_through_tor_when_the_mode_changes,
 	QuickDC::Hub hub(*f.core, &listener, &url);
 	hub.connect();
 	pump(f.loop(), [] { return false; }, 200);
-	EXO_ASSERT(tor.accepted == 0);
+	EXO_ASSERT(tor.accepted() == 0);
 
 	QuickDC::setNetworkMode(*f.core->config, QuickDC::NetworkMode::Tor);
 	f.core->run();
 
-	EXO_ASSERT(pump(f.loop(), [&] { return tor.tunnelled.find("HSUP") != std::string::npos; }));
-	EXO_ASSERT(tor.requests.back().host == "hub.example.invalid");
+	EXO_ASSERT(pump(f.loop(), [&] { return tunnelled(tor).find("HSUP") != std::string::npos; }));
+	EXO_ASSERT(tor.streams.back()->host == "hub.example.invalid");
 	return 1;
 });
 
@@ -456,7 +322,7 @@ EXO_TEST(tor_an_nmdc_hub_is_not_connected_to,
 {
 	Fixture f("");
 	FakeSocks tor(f.loop());
-	FakeSocks direct(f.loop());
+	Direct direct(f.loop());
 	if (!tor.listen() || !direct.listen()) EXO_SKIP("cannot listen");
 	f.core->config->setString("Network", "Tor proxy", tor.address());
 
@@ -465,8 +331,8 @@ EXO_TEST(tor_an_nmdc_hub_is_not_connected_to,
 	QuickDC::Hub hub(*f.core, &listener, &url);
 	hub.connect();
 
-	pump(f.loop(), [&] { return tor.accepted + direct.accepted > 0; }, 500);
-	EXO_ASSERT(tor.accepted == 0 && direct.accepted == 0);
+	pump(f.loop(), [&] { return tor.accepted() + direct.accepted > 0; }, 500);
+	EXO_ASSERT(tor.accepted() == 0 && direct.accepted == 0);
 	EXO_ASSERT(!listener.errors.empty());
 	EXO_ASSERT(listener.errors.back().find("NMDC") != std::string::npos);
 	return 1;
@@ -519,5 +385,127 @@ EXO_TEST(tor_a_start_in_tor_mode_takes_the_tor_identity,
 	const bool same = again.usingTor() && onion == again.getCID();
 	Samurai::IO::File(cfg).remove();
 	EXO_ASSERT(same);
+	return 1;
+});
+
+namespace {
+
+/*
+ * A Tor-mode core whose onion service is up at FakeTor::service(), logged in to a
+ * hub played through the fake SOCKS port. 'peer' is a second user on that hub, with
+ * the fields of its INF given.
+ */
+struct OnionHub {
+	Fixture f{""};
+	FakeSocks tor{f.loop()};
+	FakeTor::Control control{f.loop()};
+	Listener listener;
+	std::unique_ptr<QuickDC::Hub> hub;
+	FakeSocks::Stream* end = nullptr;
+	std::string binf;
+
+	bool ready()
+	{
+		if (!tor.listen() || !control.listen()) return false;
+		f.core->config->setString("Network", "Tor proxy", tor.address());
+
+		f.core->onion = new QuickDC::OnionService(f.loop(), [] { });
+		QuickDC::OnionService::Wanted wanted;
+		wanted.control = control.address();
+		wanted.port = 1411;
+		wanted.target = 41411;
+		f.core->onion->start(wanted);
+		if (!pump(f.loop(), [&] { return !f.core->onion->address().empty(); })) return false;
+
+		Samurai::IO::Net::URL url("adc://hub.example.invalid:4111");
+		hub = std::make_unique<QuickDC::Hub>(*f.core, &listener, &url);
+		hub->connect();
+		if (!pump(f.loop(), [&] { return (end = tor.to("hub.example.invalid")) != nullptr; })) return false;
+
+		std::string line;
+		if (!pump(f.loop(), [&] { return end->nextLine(line); }) || line.compare(0, 4, "HSUP") != 0) return false;
+		say("ISUP ADBASE ADTIGR");
+		say("ISID AAAA");
+		say("IINF NITestHub");
+		if (!pump(f.loop(), [&] { return end->nextLine(line); }) || line.compare(0, 4, "BINF") != 0) return false;
+		binf = line;
+		say(line);
+		return true;
+	}
+
+	void say(const std::string& line) { end->send(line + "\n"); pump(f.loop(), [] { return false; }, 60); }
+
+	/* The next line the client sends the hub that starts with 'prefix'. */
+	bool sent(const std::string& prefix, std::string& line)
+	{
+		return pump(f.loop(), [&] {
+			std::string next;
+			while (end->nextLine(next)) if (next.compare(0, prefix.size(), prefix) == 0) { line = next; return true; }
+			return false;
+		});
+	}
+};
+
+const std::string PEER_ONION = "zyxwvutsrqponmlkjihgfedcbazyxwvutsrqponmlkjihgfedcba7654.onion";
+
+}
+
+/* Our onion address, and that we dial them, is what the INF says. */
+EXO_TEST(tor_the_inf_names_our_onion,
+{
+	OnionHub h;
+	if (!h.ready()) EXO_SKIP("cannot listen");
+	EXO_ASSERT(h.binf.find(" OA" + std::string(FakeTor::service()) + ".onion") != std::string::npos);
+	EXO_ASSERT(h.binf.find(ADC_EXT_ONIO) != std::string::npos);
+	EXO_ASSERT(h.binf.find(" I40.0.0.0") != std::string::npos);
+	return 1;
+});
+
+/* Asked to connect by a peer with an onion, the onion is dialled through Tor, never the address the hub saw. */
+EXO_TEST(tor_a_peer_with_an_onion_is_dialled_there,
+{
+	OnionHub h;
+	if (!h.ready()) EXO_SKIP("cannot listen");
+
+	h.say("BINF BBBB IDTODAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA NIpeer I4203.0.113.7 SUTCP4,ADC0," ADC_EXT_ONIO " OA" + PEER_ONION);
+	h.say("DCTM BBBB AAAA ADC/1.0 1411 tok1");
+
+	FakeSocks::Stream* dialled = nullptr;
+	EXO_ASSERT(pump(h.f.loop(), [&] { return (dialled = h.tor.to(PEER_ONION)) != nullptr; }));
+	EXO_ASSERT(dialled->port == 1411);
+	EXO_ASSERT(dialled->user.find("peer ") == 0);
+	EXO_ASSERT(!h.tor.to("203.0.113.7"));
+	return 1;
+});
+
+/* An OA that is not a v3 onion is no address at all: the exit route is taken, not a host the peer chose. */
+EXO_TEST(tor_an_oa_that_is_not_an_onion_is_ignored,
+{
+	OnionHub h;
+	if (!h.ready()) EXO_SKIP("cannot listen");
+
+	h.say("BINF BBBB IDTODAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA NIpeer I4203.0.113.7 SUTCP4,ADC0," ADC_EXT_ONIO " OAevil.example.com");
+	h.say("DCTM BBBB AAAA ADC/1.0 1411 tok1");
+
+	EXO_ASSERT(pump(h.f.loop(), [&] { return h.tor.to("203.0.113.7") != nullptr; }));
+	EXO_ASSERT(!h.tor.to("evil.example.com"));
+	return 1;
+});
+
+/* A peer that dials onions is told to come to ours, on the onion's port; one that does not is answered as a passive user would be. */
+EXO_TEST(tor_a_peer_that_dials_onions_is_sent_to_ours,
+{
+	OnionHub h;
+	if (!h.ready()) EXO_SKIP("cannot listen");
+
+	h.say("BINF BBBB IDTODAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA NIpeer I4203.0.113.7 SUTCP4,ADC0," ADC_EXT_ONIO " OA" + PEER_ONION);
+	h.say("DRCM BBBB AAAA ADC/1.0 tok2");
+	std::string line;
+	EXO_ASSERT(h.sent("DCTM", line));
+	EXO_ASSERT(line == "DCTM AAAA BBBB ADC/1.0 1411 tok2");
+
+	h.say("BINF CCCC IDTODBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB NIplain I4203.0.113.8 SUTCP4,ADC0");
+	h.say("DRCM CCCC AAAA ADC/1.0 tok3");
+	EXO_ASSERT(!h.sent("DCTM AAAA CCCC", line) || line.empty());
 	return 1;
 });

@@ -319,6 +319,9 @@ class HubSession :
 		/** The isolation key of a connection to 'user' in Tor mode; see network/tor.h. */
 		std::string peerStream(const QuickDC::User* user) const;
 
+		/** The onion address peers are told in Tor mode, or empty; see network/onionservice.h. */
+		std::string ownOnion() const;
+
 		/** Where peers are told to reach this client over IPv4. */
 		QuickDC::PeerEndpoint ownEndpoint() const;
 

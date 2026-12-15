@@ -45,6 +45,7 @@ void QuickDC::User::clean() {
 	privateID.clear();
 	address_ipv4.clear();
 	address_ipv6.clear();
+	onion.clear();
 	keyprint.clear();
 
 	sessionID = 0;
@@ -180,6 +181,15 @@ bool        QuickDC::User::setAutoSlotLimit(uint32_t n)    COPY_NUM_IF_CHANGED(n
 
 bool        QuickDC::User::setAddressIPv4(const char* str) { return copyIfChanged(address_ipv4, str, 15); }
 bool        QuickDC::User::setAddressIPv6(const char* str) { return copyIfChanged(address_ipv6, str, 39); }
+const char* QuickDC::User::getOnion() const            { return onion.c_str(); }
+
+bool QuickDC::User::setOnion(const char* str)
+{
+	const std::string_view text(str ? str : "");
+	const bool valid = text.size() == 62 && text.substr(56) == ".onion"
+		&& text.substr(0, 56).find_first_not_of("abcdefghijklmnopqrstuvwxyz234567") == std::string_view::npos;
+	return copyIfChanged(onion, valid ? str : "", 62);
+}
 bool        QuickDC::User::setPortIPv4(uint16_t n)         COPY_NUM_IF_CHANGED(n, port_ipv4);
 bool        QuickDC::User::setPortIPv6(uint16_t n)         COPY_NUM_IF_CHANGED(n, port_ipv6);
 bool        QuickDC::User::setKeyprint(const char* str)    { return copyIfChanged(keyprint, str, 63); }

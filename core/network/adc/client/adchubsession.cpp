@@ -40,6 +40,7 @@
 #include "network/user.h"
 #include "config/settings.h"
 #include "network/tor.h"
+#include "network/onionservice.h"
 #include <optional>
 #ifdef _WIN32
 #include <ws2tcpip.h>
@@ -1182,6 +1183,13 @@ void ADC::HubSession::collectClientInfo(std::vector<ADC::InfField>& fields)
 	 * know its own IPv6 address says nothing, and an empty field withdraws it.
 	 */
 	fields.emplace_back("I6", publishedIPv6());
+
+	/*
+	 * Tor mode: onion addresses are dialled, and ours, once Tor has made it, is
+	 * where a peer that can dial one reaches us. An empty OA withdraws it.
+	 */
+	if (QuickDC::torMode(*config)) claim(ADC_EXT_ONIO);
+	fields.emplace_back("OA", ownOnion());
 	const bool udp6 = endpoint6.active && reachableByDatagram(getCore(), config, true);
 	fields.emplace_back("U6", udp6 ? std::to_string(endpoint6.udpPort) : std::string());
 
@@ -2446,6 +2454,15 @@ bool ADC::HubSession::canTraverse() const
 }
 
 
+/* The onion address peers are told, in Tor mode while Tor has one up; empty otherwise. */
+std::string ADC::HubSession::ownOnion() const
+{
+	const QuickDC::Core& core = getCore();
+	if (!core.onion || !core.config || !QuickDC::torMode(*core.config)) return std::string();
+	return core.onion->address();
+}
+
+
 /* Tor keeps each on circuits of its own: a peer's exit learns nothing of the hub's, or of another peer's. */
 std::string ADC::HubSession::peerStream(const QuickDC::User* user) const
 {
@@ -2537,6 +2554,9 @@ uint16_t ADC::HubSession::connectablePort(const QuickDC::User* peer) const
 {
 	QuickDC::Core& core = getCore();
 
+	/* Our onion address, to a peer that can dial one: the port named is the onion's. */
+	if (peer && peer->supports(ADC_EXT_ONIO) && !ownOnion().empty()) return core.onion->wanted().port;
+
 	const QuickDC::PeerEndpoint endpoint = ownEndpoint();
 	const QuickDC::PeerEndpoint endpoint6 = ownEndpoint6();
 	const bool in4 = endpoint.active && reachable(core, core.config, false);
@@ -2554,6 +2574,9 @@ uint16_t ADC::HubSession::connectablePort(const QuickDC::User* peer) const
 
 std::string ADC::HubSession::addressToDial(const QuickDC::User* user) const
 {
+	/* Through Tor, a peer's onion address before anything an exit would be needed for. */
+	if (QuickDC::torMode(*getCore().config) && *user->getOnion()) return user->getOnion();
+
 	const std::string v4 = user->getAddressIPv4();
 	const std::string v6 = user->getAddressIPv6();
 

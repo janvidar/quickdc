@@ -211,6 +211,8 @@ struct User {
 	std::string userAgent;
 	std::string addressIPv4;
 	std::string addressIPv6;
+	/** The onion address the user is reached at (OA), or empty. */
+	std::string onion;
 	std::string keyprint;
 	/** What a download source names this user by: the CID on ADC, the nick on NMDC. */
 	std::string sourceId;

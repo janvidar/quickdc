@@ -15,6 +15,7 @@
 #include "config/settings.h"
 #include "network/onionservice.h"
 
+#include "faketor.h"
 #include "spareport.h"
 
 #include <samurai/eventloop.h>
@@ -44,107 +45,9 @@ std::string scratch(const char* leaf)
 		+ "_" + std::to_string(counter++) + "_" + leaf;
 }
 
-template<typename Fn>
-bool pump(const std::function<void()>& turn, Fn done, int timeout_ms = 5000)
-{
-	const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-	while (!done())
-	{
-		if (std::chrono::steady_clock::now() > deadline) return done();
-		turn();
-	}
-	return true;
-}
-
-const char SERVICE[] = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz2345";
-
-/* Tor's control port, as far as PROTOCOLINFO, AUTHENTICATE and ADD_ONION go. */
-class FakeControl :
-	public Samurai::IO::Net::ServerSocketEventHandler,
-	public Samurai::IO::Net::SocketEventHandler
-{
-	public:
-		explicit FakeControl(Samurai::EventLoop& loop) : loop(loop) { }
-
-		bool listen()
-		{
-			Samurai::IO::Net::InetSocketAddress at(Samurai::IO::Net::InetAddress("127.0.0.1"), 0);
-			server = Samurai::IO::Net::ServerSocket::create(loop, this, at);
-			return server && server->listen();
-		}
-
-		std::string address() const { return "127.0.0.1:" + std::to_string(server->getLocalPort()); }
-
-		/* What AUTH says, as PROTOCOLINFO's reply has it. */
-		std::string auth = "METHODS=NULL";
-		/* The AUTHENTICATE line taken; anything else is refused. Empty takes any. */
-		std::string accept;
-		std::vector<std::string> told;
-		size_t accepted = 0;
-
-		void hangUp() { if (peer) peer->disconnect(); peer.reset(); }
-
-		void EventAcceptError(const Samurai::IO::Net::ServerSocket*, const char*) override { }
-		void EventAcceptSocket(const Samurai::IO::Net::ServerSocket*,
-			std::shared_ptr<Samurai::IO::Net::Socket> socket) override
-		{
-			peer = socket;
-			peer->setEventHandler(this);
-			buffer.clear();
-			accepted++;
-		}
-
-		void EventDataAvailable(const Samurai::IO::Net::Socket* from) override
-		{
-			if (!peer || from != peer.get()) return;
-			for (;;)
-			{
-				char chunk[4096];
-				size_t got = 0;
-				std::error_code ec;
-				if (peer->read(chunk, sizeof(chunk), got, ec) != Samurai::IO::ReadResult::Ok || !got) break;
-				buffer.append(chunk, got);
-			}
-
-			size_t end;
-			while ((end = buffer.find("\r\n")) != std::string::npos)
-			{
-				const std::string line = buffer.substr(0, end);
-				buffer.erase(0, end + 2);
-				told.push_back(line);
-				answer(line);
-			}
-		}
-
-	private:
-		void send(const std::string& text) { if (peer) peer->write(text.data(), text.size()); }
-
-		void answer(const std::string& line)
-		{
-			if (line == "PROTOCOLINFO 1")
-				return send("250-PROTOCOLINFO 1\r\n250-AUTH " + auth + "\r\n250-VERSION Tor=\"0.4.8.13\"\r\n250 OK\r\n");
-
-			if (line.compare(0, 12, "AUTHENTICATE") == 0)
-			{
-				if (!accept.empty() && line != accept) return send("515 Authentication failed: Password did not match\r\n");
-				return send("250 OK\r\n");
-			}
-
-			if (line.compare(0, 10, "ADD_ONION ") == 0)
-			{
-				std::string reply = std::string("250-ServiceID=") + SERVICE + "\r\n";
-				if (line.find("NEW:ED25519-V3") != std::string::npos) reply += "250-PrivateKey=ED25519-V3:MADEBYTOR\r\n";
-				return send(reply + "250 OK\r\n");
-			}
-
-			send("510 Unrecognized command\r\n");
-		}
-
-		Samurai::EventLoop& loop;
-		std::shared_ptr<Samurai::IO::Net::ServerSocket> server;
-		std::shared_ptr<Samurai::IO::Net::Socket> peer;
-		std::string buffer;
-};
+using FakeTor::pump;
+using FakeControl = FakeTor::Control;
+const std::string SERVICE = FakeTor::service();
 
 /* An onion service on a loop of its own, and how many times it said something changed. */
 struct Rig {
@@ -185,7 +88,7 @@ EXO_TEST(onion_a_new_service_is_made_and_its_key_kept,
 
 	rig.onion.start(rig.wanted());
 	EXO_ASSERT(rig.up());
-	EXO_ASSERT(rig.onion.address() == std::string(SERVICE) + ".onion");
+	EXO_ASSERT(rig.onion.address() == SERVICE + ".onion");
 	EXO_ASSERT(rig.onion.key() == "ED25519-V3:MADEBYTOR");
 	EXO_ASSERT(rig.onion.problem().empty());
 	EXO_ASSERT(rig.changes >= 1);
@@ -378,7 +281,7 @@ EXO_TEST(onion_the_core_keeps_one_in_tor_mode,
 	}
 	std::filesystem::remove_all(home);
 
-	EXO_ASSERT(address == std::string(SERVICE) + ".onion");
+	EXO_ASSERT(address == SERVICE + ".onion");
 	EXO_ASSERT(kept == "ED25519-V3:MADEBYTOR");
 	EXO_ASSERT(failedOver);
 	return 1;

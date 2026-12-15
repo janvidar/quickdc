@@ -73,6 +73,15 @@ class User {
 		const char*    getAddressIPv6() const;
 
 		/**
+		 * The onion address this user is reached at, as the OA field of their INF
+		 * names it: a v3 onion address, "<56 base32>.onion", and nothing else -
+		 * anything else is read as none, so that a peer cannot have us dial a
+		 * host of its choosing through Tor. Empty where there is none.
+		 */
+		bool           setOnion(const char*);
+		const char*    getOnion() const;
+
+		/**
 		 * The keyprint of the certificate this user presents on ADCS peer
 		 * connections, as announced in the KP field of their INF. Empty if
 		 * they published none.
@@ -169,6 +178,7 @@ class User {
 		
 		std::string     address_ipv4;
 		std::string     address_ipv6;
+		std::string     onion;
 		std::string     keyprint;
 		std::string     supported;
 		uint16_t        port_ipv4;
