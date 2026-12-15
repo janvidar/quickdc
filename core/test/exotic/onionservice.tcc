@@ -274,7 +274,8 @@ EXO_TEST(onion_the_core_keeps_one_in_tor_mode,
 		address = core.onion->address();
 		kept = core.config->peekString("Network", "Onion key", "");
 		const bool forwarded = told(tor.told, "ADD_ONION NEW:ED25519-V3 Port=" + std::to_string(port)
-			+ ",127.0.0.1:" + std::to_string(core.server->boundPort()));
+			+ ",127.0.0.1:" + std::to_string(core.server->peerDoor()))
+			&& core.server->peerDoor() && core.server->peerDoor() != core.server->boundPort();
 
 		core.config->setString("Network", "Mode", "passive");
 		pump([&] { core.run(); }, [&] { return !core.onion->started(); });

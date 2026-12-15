@@ -67,6 +67,14 @@ std::optional<Samurai::IO::Net::ProxySettings> torRoute(const Preferences& confi
                                                         const std::string& stream);
 
 /**
+ * Whether 'host' is a loopback address written out (127.0.0.0/8 or ::1, bracketed
+ * or not): a hub there is on this machine - its own, typically - and is reached
+ * directly in Tor mode, since nothing leaves the machine. Never a name, which would
+ * be looked up, and never a peer's address, which a peer chooses.
+ */
+bool loopbackLiteral(const std::string& host);
+
+/**
  * Set 'socket' to go the way the mode says, before its connect(): through Tor in
  * Tor mode, and as it was otherwise.
  *

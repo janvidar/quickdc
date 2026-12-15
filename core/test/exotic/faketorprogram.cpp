@@ -438,10 +438,24 @@ class Session : public Samurai::IO::Net::SocketEventHandler, public Samurai::Tim
 				if (shared.drop) later = std::make_unique<Samurai::Timer>(loop, this, std::chrono::milliseconds(200), true);
 				return;
 			}
+			/* A key of its own for each service made, FAKETOR then FAKETOR2..., and an address that goes with it. */
 			if (line.compare(0, 10, "ADD_ONION ") == 0)
 			{
-				std::string reply = "250-ServiceID=abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz2345\r\n";
-				if (line.find("NEW:ED25519-V3") != std::string::npos) reply += "250-PrivateKey=ED25519-V3:FAKETOR\r\n";
+				std::string key;
+				if (line.find("NEW:ED25519-V3") != std::string::npos)
+				{
+					static int made = 0;
+					key = ++made == 1 ? std::string("FAKETOR") : "FAKETOR" + std::to_string(made);
+				}
+				else
+				{
+					const size_t at = line.find("ED25519-V3:");
+					if (at != std::string::npos) key = line.substr(at + 11, line.find(' ', at) - at - 11);
+				}
+				std::string service = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz2345";
+				if (key.size() > 7) service[0] = "abcdefghijklmnopqrstuvwxyz234567"[std::atoi(key.c_str() + 7) % 32];
+				std::string reply = "250-ServiceID=" + service + "\r\n";
+				if (line.find("NEW:ED25519-V3") != std::string::npos) reply += "250-PrivateKey=ED25519-V3:" + key + "\r\n";
 				return send(reply + "250 OK\r\n");
 			}
 			send("510 Unrecognized command \"" + line + "\"\r\n");

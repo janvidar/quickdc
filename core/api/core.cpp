@@ -526,6 +526,7 @@ NetworkPlan planFrom(const QuickDC::Preferences& config)
 		plan.endpoint.bind = "127.0.0.1";
 		plan.endpoint.bind6.clear();
 		plan.endpoint.udp = false;
+		plan.endpoint.doors = true;
 		plan.address.clear();
 	}
 	return plan;
@@ -683,24 +684,21 @@ void QuickDC::Core::Automation::reroute()
 
 void QuickDC::Core::Automation::applyOnion()
 {
-	if (!core->onion || !core->config) return;
+	if (!core->onion || !core->hubOnion || !core->config) return;
 
 	const Preferences& config = *core->config;
-	if (!torMode(config) || !core->server || !core->server->listening(false))
-	{
+	const auto stop = [this] {
 		core->onion->stop();
-		return;
-	}
+		core->hubOnion->stop();
+	};
+	if (!torMode(config) || !core->server || !core->server->peerDoor())
+		return stop();
 
 	OnionService::Wanted wanted;
 	if (Settings::read(config, Settings::BuiltInTor))
 	{
 		/* Our own Tor's control port, once it has one; the cookie is found the way Tor says. */
-		if (!core->tor || core->tor->control().empty())
-		{
-			core->onion->stop();
-			return;
-		}
+		if (!core->tor || core->tor->control().empty()) return stop();
 		wanted.control = core->tor->control();
 	}
 	else
@@ -710,8 +708,19 @@ void QuickDC::Core::Automation::applyOnion()
 	}
 	wanted.key = config.peekString(Settings::OnionKey.group, Settings::OnionKey.key, "");
 	wanted.port = Settings::peerPort(config);
-	wanted.target = core->server->boundPort();
+	wanted.target = core->server->peerDoor();
 	core->onion->start(wanted);
+
+	/* A key of its own, so the hub's address says nothing of who keeps it. */
+	if (!Settings::read(config, Settings::HubEnabled) || !core->server->hubDoor())
+	{
+		core->hubOnion->stop();
+		return;
+	}
+	OnionService::Wanted hub = wanted;
+	hub.key = config.peekString(Settings::HubOnionKey.group, Settings::HubOnionKey.key, "");
+	hub.target = core->server->hubDoor();
+	core->hubOnion->start(hub);
 }
 
 /* Tor's key is kept the moment it is given: the address is what users were told. */
@@ -719,11 +728,14 @@ void QuickDC::Core::Automation::onionChanged()
 {
 	if (!core->onion || !core->config) return;
 
-	const std::string& key = core->onion->key();
-	if (!key.empty() && key != core->config->peekString(Settings::OnionKey.group, Settings::OnionKey.key, ""))
+	for (const auto& [service, setting] : {std::pair{core->onion, Settings::OnionKey}, std::pair{core->hubOnion, Settings::HubOnionKey}})
 	{
-		core->config->setString(Settings::OnionKey.group, Settings::OnionKey.key, key);
-		core->config->write();
+		const std::string& key = service ? service->key() : std::string();
+		if (!key.empty() && key != core->config->peekString(setting.group, setting.key, ""))
+		{
+			core->config->setString(setting.group, setting.key, key);
+			core->config->write();
+		}
 	}
 
 	if (core->hubs) core->hubs->requestClientInfoUpdate();
@@ -800,11 +812,8 @@ void QuickDC::Core::Automation::reconcile()
 	}
 
 	/* The control port and its password are not in the plan, and the port bound may have moved. */
-	if (networkChanged)
-	{
-		applyTor();
-		applyOnion();
-	}
+	if (networkChanged) applyTor();
+	if (networkChanged || localHubChanged) applyOnion();
 
 	/* Throttled there, so a burst of changes is one update to every hub. */
 	if (tellHubs && core->hubs) core->hubs->requestClientInfoUpdate();
@@ -926,6 +935,7 @@ QuickDC::Core::Core(const Home& home)
 	tor = new TorProcess(eventLoop, [this] { automation->torChanged(); });
 	automation->applyTor();
 	onion = new OnionService(eventLoop, [this] { automation->onionChanged(); });
+	hubOnion = new OnionService(eventLoop, [this] { automation->onionChanged(); });
 	automation->applyOnion();
 
 	dropcheck = new DropCheck(eventLoop, &automation->dropcheck);
@@ -1065,6 +1075,7 @@ QuickDC::Core::~Core()
 	delete portforward; portforward = 0;
 
 	/* Before the automation its callback reaches into. */
+	delete hubOnion; hubOnion = nullptr;
 	delete onion; onion = nullptr;
 
 	/* Tor exits with its control connection; and no route may name a port nobody owns. */

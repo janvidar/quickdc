@@ -35,8 +35,11 @@ void QuickDC::DCServer::listen(const Endpoint& endpoint)
 	socket6.reset();
 	dgram.reset();
 	socket.reset();
+	peerDoorSocket.reset();
+	hubDoorSocket.reset();
 
 	at = endpoint;
+	if (at.doors) openDoors();
 
 	const std::string& bindaddr = at.bind;
 	const std::string& bindaddr6 = at.bind6;
@@ -161,6 +164,27 @@ uint16_t QuickDC::DCServer::boundPort() const
 	return 0;
 }
 
+void QuickDC::DCServer::openDoors()
+{
+	const Samurai::IO::Net::InetSocketAddress loopback(Samurai::IO::Net::InetAddress("127.0.0.1"), 0);
+	for (auto* door : {&peerDoorSocket, &hubDoorSocket})
+	{
+		*door = Samurai::IO::Net::ServerSocket::create(core.loop(), this, loopback);
+		if (*door && !(*door)->listen()) door->reset();
+	}
+	if (!peerDoorSocket || !hubDoorSocket) QERR("Could not open a port on the loopback for Tor to deliver to");
+}
+
+uint16_t QuickDC::DCServer::peerDoor() const
+{
+	return peerDoorSocket ? peerDoorSocket->getLocalPort() : 0;
+}
+
+uint16_t QuickDC::DCServer::hubDoor() const
+{
+	return hubDoorSocket ? hubDoorSocket->getLocalPort() : 0;
+}
+
 uint16_t QuickDC::DCServer::boundUdpPort(bool ipv6) const
 {
 	if (ipv6 && dgram6) return dgram6->getLocalPort();
@@ -171,6 +195,8 @@ uint16_t QuickDC::DCServer::boundUdpPort(bool ipv6) const
 
 QuickDC::DCServer::~DCServer()
 {
+	hubDoorSocket.reset();
+	peerDoorSocket.reset();
 	dgram6.reset();
 	socket6.reset();
 	dgram.reset();
@@ -182,8 +208,17 @@ void QuickDC::DCServer::EventAcceptError(const Samurai::IO::Net::ServerSocket*, 
 	QERR("Socket accept error: %s", msg);
 }
 
-void QuickDC::DCServer::EventAcceptSocket(const Samurai::IO::Net::ServerSocket*, std::shared_ptr<Samurai::IO::Net::Socket> socket)
+void QuickDC::DCServer::EventAcceptSocket(const Samurai::IO::Net::ServerSocket* server, std::shared_ptr<Samurai::IO::Net::Socket> socket)
 {
+	if (server && (server == peerDoorSocket.get() || server == hubDoorSocket.get()))
+	{
+		Connection* connection = new ProtocolProbe(core, socket,
+			server == peerDoorSocket.get() ? ProtocolProbe::Door::Peer : ProtocolProbe::Door::Hub);
+		socket->setEventHandler(connection);
+		socket->setNonBlocking(true);
+		return;
+	}
+
 	/* Null for a peer that has already gone, which an accepted socket's may have
 	   done before anything asks where it was. */
 	const Samurai::IO::Net::InetAddress* from = socket->getAddress();

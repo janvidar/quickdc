@@ -191,6 +191,8 @@ class Server : public Samurai::IO::Net::ServerSocketEventHandler
 		TestHub hub;
 		std::shared_ptr<Samurai::IO::Net::ServerSocket> server;
 		size_t accepted = 0;
+		/* Connections as if through the hub's onion address: DCServer::hubDoor(). */
+		bool viaTor = false;
 
 		Server()
 		{
@@ -226,7 +228,7 @@ class Server : public Samurai::IO::Net::ServerSocketEventHandler
 			std::shared_ptr<Samurai::IO::Net::Socket> socket) override
 		{
 			accepted++;
-			hub.onConnected(socket);
+			hub.onConnected(socket, viaTor);
 			socket->setEventHandler(&hub);
 		}
 };
@@ -2253,3 +2255,57 @@ EXO_TEST(adchub_an_operator_redirects_and_bans_through_the_hub,
 	EXO_ASSERT(again.sawLine({"ISTA 232"}));
 	return 1;
 });
+
+/* Everybody through Tor arrives from the loopback, so the limit per address is not theirs. */
+EXO_TEST(adchub_users_through_tor_are_not_held_to_the_limit_per_address,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+	s.viaTor = true;
+	s.hub.maxPerAddress = 1;
+
+	std::vector<std::unique_ptr<Client>> clients;
+	for (int n = 0; n < 3; n++)
+	{
+		clients.push_back(std::make_unique<Client>());
+		EXO_ASSERT(clients.back()->connect(s.port()));
+	}
+	EXO_ASSERT(pump([&] { return s.hub.users.size() == 3; }));
+	return 1;
+});
+
+/*
+ * Through Tor there is no address: none filled in or kept, none to ban or count by,
+ * and the loopback it comes from earns nothing. An onion address is passed on.
+ */
+EXO_TEST(adchub_a_user_through_tor_has_no_address,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+	s.viaTor = true;
+
+	const std::string onion = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz2345.onion";
+	Client alice, bob;
+	EXO_ASSERT(alice.connect(s.port()));
+	EXO_ASSERT(alice.login(makeIdentity(41), "alice", ("I40.0.0.0 U41412 SUONIO OA" + onion).c_str()));
+	EXO_ASSERT(bob.connect(s.port()));
+	EXO_ASSERT(bob.login(makeIdentity(42), "bob"));
+
+	std::string line;
+	bool seen = false;
+	for (const std::string& said : bob.log)
+		if (said.compare(0, 4, "BINF") == 0 && said.find("NIalice") != std::string::npos) { line = said; seen = true; }
+	while (!seen && bob.waitFor("BINF", line))
+		seen = line.find("NIalice") != std::string::npos;
+
+	EXO_ASSERT(seen);
+	EXO_ASSERT(line.find(" I4") == std::string::npos && line.find(" U4") == std::string::npos);
+	EXO_ASSERT(line.find(" OA" + onion) != std::string::npos);
+	EXO_ASSERT(line.find(" CT") == std::string::npos);
+
+	const Samurai::IO::Net::Socket* peer = nullptr;
+	ADC::LocalHub::User* user = userFor(s.hub, alice.sid, peer);
+	EXO_ASSERT(user && user->viaTor && user->getObservedAddress().empty());
+	return 1;
+});
+

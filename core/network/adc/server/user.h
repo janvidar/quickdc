@@ -87,7 +87,8 @@ class Connection {
 
 class User : public Connection {
 	public:
-		User(std::shared_ptr<Samurai::IO::Net::Socket>, Hub*);
+		/** @param viaTor arrived at the hub's onion address; see DCServer::hubDoor(). */
+		User(std::shared_ptr<Samurai::IO::Net::Socket>, Hub*, bool viaTor = false);
 		virtual ~User();
 
 		User(const User&) = delete;
@@ -158,9 +159,13 @@ class User : public Connection {
 		 * being told: what a client says about its own address is a claim, and
 		 * INF_CHECK_IP is what compares the two. Nothing rather than a
 		 * placeholder for a connection that has no peer - one that has already
-		 * gone - so that two unknown addresses do not compare equal.
+		 * gone - so that two unknown addresses do not compare equal. Nothing
+		 * for a user through Tor too: the loopback is Tor's address, not theirs.
 		 */
 		std::string getObservedAddress() const;
+
+		/** Through the hub's onion address: no address, and no trust in the loopback it arrives from. */
+		const bool viaTor;
 		enum State getState() const { return state; };
 		enum Credentials getCredentials() const { return credentials; }
 		

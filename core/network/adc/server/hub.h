@@ -192,7 +192,7 @@ namespace LocalHub {
 			* This method is called when a user has connected to the
 			* hub but not yet logged in properly.
 			*/
-			void onConnected(std::shared_ptr<Samurai::IO::Net::Socket> socket);
+			void onConnected(std::shared_ptr<Samurai::IO::Net::Socket> socket, bool viaTor = false);
 
 			/**
 			* Decide whether a newly probed connection may become a user at all.
@@ -202,9 +202,11 @@ namespace LocalHub {
 			* a command proxy of its own. Nothing here has read a byte from the
 			* connection yet.
 			*
+			* @param viaTor through the hub's onion address: from the loopback, so
+			*               no limit per address applies.
 			* @return false if the connection is to be dropped.
 			*/
-			bool admitConnection(const Samurai::IO::Net::Socket* socket);
+			bool admitConnection(const Samurai::IO::Net::Socket* socket, bool viaTor = false);
 
 			/** Users that have completed the login exchange. */
 			size_t countLoggedIn() const;
@@ -212,7 +214,7 @@ namespace LocalHub {
 			/** Users that have connected but not yet completed the login exchange. */
 			size_t countHandshaking() const;
 
-			/** Users connected from the given address. */
+			/** Users connected from the given address; none through Tor, who have no address here. */
 			size_t countFromAddress(const Samurai::IO::Net::InetAddress& address) const;
 
 			/**

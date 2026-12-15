@@ -224,3 +224,47 @@ EXO_TEST(torprocess_the_core_runs_its_own_tor_in_tor_mode,
 	EXO_ASSERT(unrouted);
 	return 1;
 });
+
+/* The local hub is an onion service of its own: another key, another address, Tor's delivery to its own door. */
+EXO_TEST(torprocess_the_local_hub_has_an_onion_of_its_own,
+{
+	Samurai::EventLoop probe;
+	const uint16_t port = SparePort::paired(probe);
+	if (!port) EXO_SKIP("no spare port");
+
+	const std::string home = scratchDir();
+	bool apart = false, doors = false, kept = false, stopped = false;
+	{
+		QuickDC::Core::Home where;
+		where.directory = home;
+		where.settings["Network"] = {{"Mode", "tor"}, {"Bind", "127.0.0.1"}, {"Bind6", ""},
+		                             {"Port", std::to_string(port)}, {"Reachability server", ""},
+		                             {"Tor program", QUICKDC_FAKETOR}};
+		where.settings["Local hub"] = {{"Enabled", "1"}};
+		QuickDC::Core core(where);
+		EXO_ASSERT(core.hubOnion);
+		pump([&] { core.run(); }, [&] { return !core.onion->address().empty() && !core.hubOnion->address().empty(); });
+
+		apart = !core.onion->address().empty() && !core.hubOnion->address().empty()
+			&& core.onion->address() != core.hubOnion->address();
+		doors = core.server->peerDoor() && core.server->hubDoor()
+			&& core.onion->wanted().target == core.server->peerDoor()
+			&& core.hubOnion->wanted().target == core.server->hubDoor()
+			&& core.hubOnion->wanted().port == port;
+		const std::string peerKey = core.config->peekString("Network", "Onion key", "");
+		const std::string hubKey = core.config->peekString("Local hub", "Onion key", "");
+		kept = !peerKey.empty() && !hubKey.empty() && peerKey != hubKey;
+
+		core.config->setBool("Local hub", "Enabled", false);
+		pump([&] { core.run(); }, [&] { return !core.hubOnion->started(); });
+		stopped = !core.hubOnion->started() && core.onion->started();
+	}
+	std::error_code ec;
+	std::filesystem::remove_all(home, ec);
+
+	EXO_ASSERT(apart);
+	EXO_ASSERT(doors);
+	EXO_ASSERT(kept);
+	EXO_ASSERT(stopped);
+	return 1;
+});

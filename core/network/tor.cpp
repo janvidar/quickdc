@@ -94,3 +94,23 @@ bool QuickDC::routeOutbound(const Preferences& config, Samurai::IO::Net::Socket&
 	socket.setProxy(*proxy);
 	return true;
 }
+
+bool QuickDC::loopbackLiteral(const std::string& host)
+{
+	if (host == "::1" || host == "[::1]") return true;
+	if (host.rfind("127.", 0) != 0) return false;
+
+	int parts = 2, digits = 0;
+	for (size_t n = 4; n < host.size(); n++)
+	{
+		if (host[n] == '.')
+		{
+			if (!digits) return false;
+			parts++;
+			digits = 0;
+		}
+		else if (host[n] >= '0' && host[n] <= '9' && ++digits <= 3) continue;
+		else return false;
+	}
+	return parts == 4 && digits;
+}

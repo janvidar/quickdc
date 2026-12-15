@@ -32,6 +32,7 @@
 #include "network/adc/parser.h"
 #include "network/adc/cid.h"
 #include "config/settings.h"
+#include "network/tor.h"
 #include <samurai/io/file.h>
 #include <samurai/io/buffer.h>
 #include <samurai/io/net/socket.h>
@@ -226,7 +227,9 @@ void ADC::ClientSession::onINF(const char* cid, const char* remote_token)
 	const char* job = (!token.empty()) ? token.c_str() : remote_token;
 
 	if (job) {
-		upload_approved = security->isAuthorized(QuickDC::Clearance::ADC, hubsession, socket.get(), cid, job);
+		/* No socket in Tor mode, where the loopback is where everyone through Tor comes from. */
+		const bool tor = getCore().config && QuickDC::torMode(*getCore().config);
+		upload_approved = security->isAuthorized(QuickDC::Clearance::ADC, hubsession, tor ? nullptr : socket.get(), cid, job);
 		QDBG("Authorized for upload: %s", upload_approved ? "yes" : "no");
 	} else {
 		QDBG("Neither side named a token; nothing to do on this connection");

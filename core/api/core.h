@@ -234,6 +234,9 @@ class Core {
 		/** The peer port as an onion service, in Tor mode; null in a core with no server. See docs/tor.md. */
 		OnionService* onion = nullptr;
 
+		/** The local hub as an onion service of its own, in Tor mode while the hub is enabled. */
+		OnionService* hubOnion = nullptr;
+
 		/** The Tor this client runs itself, in Tor mode with [Network] "Built-in Tor"; null in a test core. */
 		TorProcess* tor = nullptr;
 

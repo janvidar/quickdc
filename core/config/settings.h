@@ -180,6 +180,8 @@ inline constexpr Number BoardCache              {"Boards", "Cache size", 256 * 1
 
 /* [Local hub] */
 inline constexpr Flag   HubEnabled             {"Local hub", "Enabled", false};
+/** The hub's onion service key in Tor mode, as Tor gave it; its address is the hub's for Tor users. */
+inline constexpr Text   HubOnionKey            {"Local hub", "Onion key", ""};
 /* Whether the core logs in to the hub it runs, as a user of its own hub. */
 inline constexpr Flag   HubJoin                {"Local hub", "Join", true};
 inline constexpr Text   HubName                 {"Local hub", "Name", "A QuickDC hub"};

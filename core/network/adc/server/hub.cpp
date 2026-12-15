@@ -746,7 +746,7 @@ bool ADC::LocalHub::Hub::ban(const std::string& who, const std::string& reason, 
 	const std::vector<User*> snapshot(users);
 	for (User* user : snapshot) {
 		if (user->state == State_WaitDisconnect) continue;
-		if (entry->identifies(user->cid, user->nick, peerAddress(user->socket.get())))
+		if (entry->identifies(user->cid, user->nick, user->getObservedAddress()))
 			disconnect(user, reason.empty() ? "Banned" : reason, std::string(), 0);
 	}
 	return true;
@@ -1791,13 +1791,14 @@ size_t ADC::LocalHub::Hub::countHandshaking() const {
 size_t ADC::LocalHub::Hub::countFromAddress(const Samurai::IO::Net::InetAddress& address) const {
 	size_t count = 0;
 	for (size_t n = 0; n < users.size(); n++) {
+		if (users[n]->viaTor) continue;
 		const Samurai::IO::Net::InetAddress* other = users[n]->socket->getAddress();
 		if (other && *other == address) count++;
 	}
 	return count;
 }
 
-bool ADC::LocalHub::Hub::admitConnection(const Samurai::IO::Net::Socket* socket) {
+bool ADC::LocalHub::Hub::admitConnection(const Samurai::IO::Net::Socket* socket, bool viaTor) {
 	if (!socket) return false;
 
 	/*
@@ -1829,6 +1830,9 @@ bool ADC::LocalHub::Hub::admitConnection(const Samurai::IO::Net::Socket* socket)
 	 * around it - the one connection the limit never applied to. There is also
 	 * nothing to attribute such a connection to afterwards.
 	 */
+	/* Everybody through Tor comes from the loopback; the limits above are what bound them. */
+	if (viaTor) return true;
+
 	const Samurai::IO::Net::InetAddress* address = socket->getAddress();
 	if (!address) {
 		QHUB("Refusing a connection whose address cannot be read");
@@ -1844,8 +1848,8 @@ bool ADC::LocalHub::Hub::admitConnection(const Samurai::IO::Net::Socket* socket)
 	return true;
 }
 
-void ADC::LocalHub::Hub::onConnected(std::shared_ptr<Samurai::IO::Net::Socket> socket) {
-	if (!admitConnection(socket.get())) {
+void ADC::LocalHub::Hub::onConnected(std::shared_ptr<Samurai::IO::Net::Socket> socket, bool viaTor) {
+	if (!admitConnection(socket.get(), viaTor)) {
 		/*
 		 * Written straight to the socket, because refusing means no User and
 		 * so no command proxy to queue it on. The connection is not closed here:
@@ -1857,7 +1861,7 @@ void ADC::LocalHub::Hub::onConnected(std::shared_ptr<Samurai::IO::Net::Socket> s
 		return;
 	}
 
-	ADC::LocalHub::User* user = new ADC::LocalHub::User(std::move(socket), this);
+	ADC::LocalHub::User* user = new ADC::LocalHub::User(std::move(socket), this, viaTor);
 	userAdd(user);
 }
 

@@ -239,13 +239,12 @@ bool ADC::LocalHub::SrvMyIP::invoke(Command* cmd) {
 	 * dereferenced without asking. Saying so is the honest answer; there is no
 	 * address to substitute.
 	 */
-	const Samurai::IO::Net::Socket* socket = cmd->getSocket();
-	const Samurai::IO::Net::InetAddress* address = socket ? socket->getAddress() : 0;
-	const std::string text = address
-		? "*** Your IP address is: " + address->toString() + "."
+	ADC::LocalHub::User* user  = hub->lookupUser(cmd->getSocket());
+	const std::string address = user ? user->getObservedAddress() : std::string();
+	const std::string text = !address.empty()
+		? "*** Your IP address is: " + address + "."
 		: std::string("*** Your IP address is not known.");
 	msg->addArgument(text.c_str());
-	ADC::LocalHub::User* user  = hub->lookupUser(cmd->getSocket());
 	hub->send(msg, user);
 	return true;
 }

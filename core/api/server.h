@@ -45,6 +45,8 @@ class DCServer : public Samurai::IO::Net::ServerSocketEventHandler, public Samur
 			bool pairUdp = true;
 			/** No UDP at all, for Tor mode: nothing can arrive there, and nothing is to leave by it. */
 			bool udp = true;
+			/** Tor mode's doors as well; see peerDoor(). */
+			bool doors = false;
 
 			bool operator==(const Endpoint&) const = default;
 		};
@@ -87,6 +89,17 @@ class DCServer : public Samurai::IO::Net::ServerSocketEventHandler, public Samur
 
 		/** The same for search results and other datagrams: the TCP port's number unless that was taken for UDP and pairUdp is off. */
 		uint16_t boundUdpPort(bool ipv6 = false) const;
+
+		/**
+		 * Where Tor delivers what arrives at the onion services, on the loopback,
+		 * one port each, or 0 without Endpoint::doors. Connections through them
+		 * are known to come from Tor rather than from this machine, and each
+		 * takes one protocol: the peer door ADC peers, the hub door the local
+		 * hub's users. Kept apart so that the hub's onion address does not lead
+		 * to its owner's peer port, or the owner's to the hub.
+		 */
+		uint16_t peerDoor() const;
+		uint16_t hubDoor() const;
 		
 	protected:
 		void EventAcceptError(const Samurai::IO::Net::ServerSocket*, const char* msg) override;
@@ -111,6 +124,11 @@ class DCServer : public Samurai::IO::Net::ServerSocketEventHandler, public Samur
 		 */
 		std::shared_ptr<Samurai::IO::Net::ServerSocket> socket6;
 		std::shared_ptr<Samurai::IO::Net::DatagramSocket> dgram6;
+
+		std::shared_ptr<Samurai::IO::Net::ServerSocket> peerDoorSocket;
+		std::shared_ptr<Samurai::IO::Net::ServerSocket> hubDoorSocket;
+
+		void openDoors();
 };
 
 }

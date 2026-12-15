@@ -1268,6 +1268,10 @@ struct CoreStatus {
 	uint16_t onionPort = 0;
 	/** In Tor mode, why there is no onion service, in words; empty where there is one or none is wanted. */
 	std::string onionProblem;
+	/** The same for the local hub's own onion service, while the hub is on in Tor mode. */
+	std::string hubOnion;
+	uint16_t hubOnionPort = 0;
+	std::string hubOnionProblem;
 	/**
 	 * The Tor this client runs itself: "off", "starting", "connecting" (with
 	 * Tor's progress, 0 to 100, and its own words for the step), "ready", or

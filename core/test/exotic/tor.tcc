@@ -22,6 +22,8 @@
 #include "network/adc/adccommon.h"
 #include "network/adc/cid.h"
 #include "network/webproxy.h"
+#include "network/adc/server/hub.h"
+#include "network/adc/server/user.h"
 #include "network/hubdirectory.h"
 #include "update/updater.h"
 
@@ -279,6 +281,69 @@ EXO_TEST(tor_an_update_check_waits_for_our_own_tor,
 	return 1;
 });
 
+/* A plain connection that says one line and keeps what it is told. */
+struct Raw : Samurai::IO::Net::SocketEventHandler {
+	std::shared_ptr<Samurai::IO::Net::Socket> socket;
+	std::string heard;
+	bool closed = false;
+
+	Raw(Samurai::EventLoop& loop, uint16_t port, const std::string& line)
+	{
+		socket = Samurai::IO::Net::Socket::create(loop, this, std::string("127.0.0.1"), port);
+		socket->connect();
+		said = line + "\n";
+	}
+	~Raw() override { if (socket) socket->setEventHandler(nullptr); }
+
+	void EventConnected(const Samurai::IO::Net::Socket*) override { socket->write(said.data(), said.size()); }
+	void EventDisconnected(const Samurai::IO::Net::Socket*) override { closed = true; }
+	void EventError(const Samurai::IO::Net::Socket*, Samurai::IO::Net::SocketError, const char*) override { closed = true; }
+	void EventDataAvailable(const Samurai::IO::Net::Socket*) override { heard += FakeTor::drain(*socket); }
+
+	std::string said;
+};
+
+/* Each of Tor's doors takes the one protocol its onion is for, and the hub's says who came through it. */
+EXO_TEST(tor_each_door_takes_its_own_protocol,
+{
+	Samurai::EventLoop scratchLoop;
+	const uint16_t port = SparePort::paired(scratchLoop);
+	if (!port) EXO_SKIP("no spare port");
+
+	Fixture f("127.0.0.1:9050");
+	QuickDC::DCServer::Endpoint at;
+	at.port = port;
+	at.bind = "127.0.0.1";
+	at.bind6.clear();
+	at.udp = false;
+	at.doors = true;
+	f.core->server = new QuickDC::DCServer(*f.core, at);
+	EXO_ASSERT(f.core->server->peerDoor() && f.core->server->hubDoor());
+	EXO_ASSERT(f.core->server->peerDoor() != f.core->server->hubDoor());
+	const std::string hubDir = scratch("hub");
+	std::filesystem::create_directories(hubDir);
+	f.core->localHub = new ADC::LocalHub::Hub(f.loop(), *f.core->config, hubDir);
+	f.core->localHub->enabled = true;
+	struct Gone { std::string dir; ~Gone() { std::error_code ec; std::filesystem::remove_all(dir, ec); } } gone{hubDir};
+
+	const auto turn = [&] { f.core->run(); };
+	Raw hub(f.loop(), f.core->server->hubDoor(), "HSUP ADBASE ADTIGR");
+	Raw hubAtPeerDoor(f.loop(), f.core->server->peerDoor(), "HSUP ADBASE ADTIGR");
+	Raw peerAtHubDoor(f.loop(), f.core->server->hubDoor(), "CSUP ADBASE ADTIGR");
+	EXO_ASSERT(FakeTor::pump(turn, [&] { return hub.heard.find("ISID") != std::string::npos; }));
+	EXO_ASSERT(FakeTor::pump(turn, [&] { return hubAtPeerDoor.closed && peerAtHubDoor.closed; }));
+	EXO_ASSERT(hubAtPeerDoor.heard.empty() && peerAtHubDoor.heard.empty());
+
+	bool viaTor = false;
+	for (ADC::LocalHub::User* user : f.core->localHub->users) viaTor = viaTor || user->viaTor;
+	EXO_ASSERT(viaTor);
+
+	/* The peer port itself is the hub's as ever, for this machine. */
+	Raw local(f.loop(), port, "HSUP ADBASE ADTIGR");
+	EXO_ASSERT(FakeTor::pump(turn, [&] { return local.heard.find("ISID") != std::string::npos; }));
+	return 1;
+});
+
 /* No reachability check: it would measure this host, and tell the server where it is. */
 EXO_TEST(tor_nothing_is_measured,
 {
@@ -346,7 +411,7 @@ EXO_TEST(tor_an_unusable_tor_address_connects_nothing,
 	if (!direct.listen()) EXO_SKIP("cannot listen");
 
 	Listener listener;
-	Samurai::IO::Net::URL url("adc://127.0.0.1:" + std::to_string(direct.port()));
+	Samurai::IO::Net::URL url("adc://localhost:" + std::to_string(direct.port()));
 	QuickDC::Hub hub(*f.core, &listener, &url);
 	hub.connect();
 
@@ -354,6 +419,34 @@ EXO_TEST(tor_an_unusable_tor_address_connects_nothing,
 	EXO_ASSERT(direct.accepted == 0);
 	EXO_ASSERT(!listener.errors.empty());
 	EXO_ASSERT(listener.errors.back().find("Tor") != std::string::npos);
+	return 1;
+});
+
+/* A hub at a loopback address is on this machine - its own hub, joined - and is reached directly. */
+EXO_TEST(tor_a_hub_on_this_machine_is_reached_directly,
+{
+	Fixture f("http://127.0.0.1:8118");
+
+	Direct direct(f.loop());
+	if (!direct.listen()) EXO_SKIP("cannot listen");
+
+	Listener listener;
+	Samurai::IO::Net::URL url("adc://127.0.0.1:" + std::to_string(direct.port()));
+	QuickDC::Hub hub(*f.core, &listener, &url);
+	hub.connect();
+
+	EXO_ASSERT(pump(f.loop(), [&] { return direct.accepted == 1; }));
+	return 1;
+});
+
+/* Written out, and nothing that would be looked up or could be read another way. */
+EXO_TEST(tor_a_loopback_literal_is_only_that,
+{
+	for (const char* here : {"127.0.0.1", "127.1.2.3", "::1", "[::1]"})
+		EXO_ASSERT(QuickDC::loopbackLiteral(here));
+	for (const char* not_here : {"localhost", "127.0.0.1.example.org", "127.1", "127.0.0.1234", "127..0.1",
+	                             "127.0.0.", "128.0.0.1", "", "::2", "hub.example.org"})
+		EXO_ASSERT(!QuickDC::loopbackLiteral(not_here));
 	return 1;
 });
 

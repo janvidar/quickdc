@@ -1250,6 +1250,13 @@ QuickDC::Api::Events::CoreStatus QuickDC::Api::Service::listening() const
 		status.onionProblem = core.onion->problem();
 	}
 
+	if (core.hubOnion && core.hubOnion->started())
+	{
+		status.hubOnion = core.hubOnion->address();
+		status.hubOnionPort = status.hubOnion.empty() ? 0 : core.hubOnion->wanted().port;
+		status.hubOnionProblem = core.hubOnion->problem();
+	}
+
 	if (core.tor)
 	{
 		switch (core.tor->state())
@@ -1274,6 +1281,7 @@ void QuickDC::Api::Service::checkStatus()
 		return a.port == b.port && a.configuredPort == b.configuredPort && a.udpPort == b.udpPort && a.tcp == b.tcp && a.tcp6 == b.tcp6 && a.udp == b.udp
 			&& a.udp6 == b.udp6 && a.localHub == b.localHub
 			&& a.onion == b.onion && a.onionPort == b.onionPort && a.onionProblem == b.onionProblem
+			&& a.hubOnion == b.hubOnion && a.hubOnionPort == b.hubOnionPort && a.hubOnionProblem == b.hubOnionProblem
 			&& a.tor == b.tor && a.torProgress == b.torProgress && a.torSummary == b.torSummary
 			&& a.torProblem == b.torProblem;
 	};

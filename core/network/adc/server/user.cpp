@@ -152,8 +152,9 @@ time_t ADC::LocalHub::Connection::getIdleTime() {
 	return last_act.elapsed();
 }
 
-ADC::LocalHub::User::User(std::shared_ptr<Samurai::IO::Net::Socket> socket_, ADC::LocalHub::Hub* hub) :
+ADC::LocalHub::User::User(std::shared_ptr<Samurai::IO::Net::Socket> socket_, ADC::LocalHub::Hub* hub, bool viaTor_) :
 	Connection(std::move(socket_)),
+	viaTor(viaTor_),
 	command_sup(0),
 	command_inf(0),
 	nick(0),
@@ -294,7 +295,7 @@ bool ADC::LocalHub::User::setINF(ADC::Command* cmd, ADC::LocalHub::Hub* hub) {
 			return false;
 		}
 
-		if (const ACL::Authorization* banned = hub->acl->banFor(cid, nick, peerAddress(socket.get()))) {
+		if (const ACL::Authorization* banned = hub->acl->banFor(cid, nick, getObservedAddress())) {
 			const char* reason = banned->getDescription() ? banned->getDescription() : "Banned";
 			const time_t until = banned->getExpireTime().getInternalData();
 			if (until == 0) {
@@ -312,8 +313,8 @@ bool ADC::LocalHub::User::setINF(ADC::Command* cmd, ADC::LocalHub::Hub* hub) {
 			 * a match, so the old session is left alone and the new one refused
 			 * rather than the old one being kicked on a guess.
 			 */
-			const std::string existing = peerAddress(hu->socket.get());
-			const std::string incoming = peerAddress(socket.get());
+			const std::string existing = hu->getObservedAddress();
+			const std::string incoming = getObservedAddress();
 			const bool sameAddress = !existing.empty() && existing == incoming;
 
 			if (std::string_view(hu->cid) != cid || !sameAddress) {
@@ -335,7 +336,12 @@ bool ADC::LocalHub::User::setINF(ADC::Command* cmd, ADC::LocalHub::Hub* hub) {
 			return false;
 		}
 		
-		INF_CHECK_IP(cmd, socket, hub);
+		/* Through Tor there is nothing to check an address against, and none to fill in. */
+		if (viaTor) {
+			for (const char* field : {"I4", "U4", "I6", "U6"}) cmd->removeArgument(field, 2);
+		} else {
+			INF_CHECK_IP(cmd, socket, hub);
+		}
 		
 #ifdef QUICKDC_ALLOW_LOOPBACK_AUTH
 		/*
@@ -355,7 +361,7 @@ bool ADC::LocalHub::User::setINF(ADC::Command* cmd, ADC::LocalHub::Hub* hub) {
 		 * its outcome was echoed straight back in the type flag.
 		 */
 		const Samurai::IO::Net::InetAddress* from = socket->getAddress();
-		if (from && from->isLoopback()) {
+		if (from && from->isLoopback() && !viaTor) {
 			QERR("SECURITY: making a loopback client an administrator of this hub, "
 				"because this build has QUICKDC_ALLOW_LOOPBACK_AUTH");
 			credentials = Cred_Admin;
@@ -426,6 +432,7 @@ bool ADC::LocalHub::User::supportsExtension(const char* extension) const {
 
 std::string ADC::LocalHub::User::getObservedAddress() const
 {
+	if (viaTor) return std::string();
 	return peerAddress(socket.get());
 }
 

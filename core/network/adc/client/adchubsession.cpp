@@ -656,7 +656,8 @@ void ADC::HubSession::connect()
 		return;
 	}
 
-	if (!QuickDC::routeOutbound(*getCore().config, *socket, std::string("hub ") + (hub->getUrl() ? hub->getUrl() : "")))
+	const bool here = hub->getUrl() && QuickDC::loopbackLiteral(Samurai::IO::Net::URL(hub->getUrl()).getHostname());
+	if (!here && !QuickDC::routeOutbound(*getCore().config, *socket, std::string("hub ") + (hub->getUrl() ? hub->getUrl() : "")))
 	{
 		const std::string why = std::string(QuickDC::torUnusable(*getCore().config)) + "; not connecting";
 		QERR("%s", why.c_str());

@@ -77,7 +77,10 @@ Protocol identifyDatagram(const char* buffer, size_t length);
  */
 class ProtocolProbe : public Connection, public Samurai::TimerListener {
 	public:
-		ProtocolProbe(Core& core, std::shared_ptr<Samurai::IO::Net::Socket> sock);
+		/** Where a connection came in: the peer port, or one of Tor's doors (DCServer::peerDoor()). */
+		enum class Door { Any, Peer, Hub };
+
+		ProtocolProbe(Core& core, std::shared_ptr<Samurai::IO::Net::Socket> sock, Door door = Door::Any);
 		virtual ~ProtocolProbe();
 
 		ProtocolProbe(const ProtocolProbe&) = delete;
@@ -111,6 +114,8 @@ class ProtocolProbe : public Connection, public Samurai::TimerListener {
 
 		/** A DROP challenge read so far; taken off the socket so it is not reported again. */
 		std::string challenge;
+
+		Door door;
 };
 
 }

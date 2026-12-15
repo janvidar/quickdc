@@ -206,7 +206,8 @@ QuickDC::Protocol QuickDC::identifyDatagram(const char* buffer, size_t length)
 }
 
 
-QuickDC::ProtocolProbe::ProtocolProbe(QuickDC::Core& core_, std::shared_ptr<Samurai::IO::Net::Socket> sock) : QuickDC::Connection(core_, std::move(sock), "Probing"), secure(false) {
+QuickDC::ProtocolProbe::ProtocolProbe(QuickDC::Core& core_, std::shared_ptr<Samurai::IO::Net::Socket> sock, Door door_)
+	: QuickDC::Connection(core_, std::move(sock), "Probing"), secure(false), door(door_) {
 	timer = new Samurai::Timer(core_.loop(), this, 30, true); /* if nothing happens in 30 seconds, close the connection */
 	manager->add(this);
 }
@@ -377,8 +378,9 @@ void QuickDC::ProtocolProbe::probe() {
 	 * this client hands a connection to begins the way a challenge does, and one
 	 * that diverges part way through is closed exactly as an unknown one is.
 	 */
-	if (!challenge.empty()
-	    || challengeProgress(std::string_view(buf, static_cast<size_t>(len))) != ChallengeProgress::NotChallenge)
+	/* Not through Tor: a reachability check is of the peer port, and asks this client's own address. */
+	if (door == Door::Any && (!challenge.empty()
+	    || challengeProgress(std::string_view(buf, static_cast<size_t>(len))) != ChallengeProgress::NotChallenge))
 	{
 		const size_t room = Drop::TcpResponder::MaxChallenge - challenge.size();
 		size_t got = 0;
@@ -400,7 +402,18 @@ void QuickDC::ProtocolProbe::probe() {
 		return;
 	}
 
-	switch (QuickDC::identify(buf, static_cast<size_t>(len))) {
+	const Protocol protocol = QuickDC::identify(buf, static_cast<size_t>(len));
+
+	/* Each of Tor's doors takes the one protocol its onion address is for. */
+	if ((door == Door::Peer && protocol != Protocol::ADC && protocol != Protocol::TLS)
+	    || (door == Door::Hub && protocol != Protocol::ADCHub && protocol != Protocol::TLS))
+	{
+		QDBG("A connection through Tor that is not for this door -- closing it");
+		close();
+		return;
+	}
+
+	switch (protocol) {
 		case Protocol::ADCHub:
 		{
 			ADC::LocalHub::Hub* hub = getCore().localHub;
@@ -408,7 +421,7 @@ void QuickDC::ProtocolProbe::probe() {
 #ifdef DATADUMP
 				QDBG("ADC hub connection");
 #endif
-				hub->onConnected(socket);
+				hub->onConnected(socket, door == Door::Hub);
 				socket->setEventHandler(hub);
 				socket.reset();
 			}
