@@ -53,7 +53,7 @@ class GatewayOf final : public QuickDC::MappingPolicy::Gateway {
 
 		bool forwarded() const override { return forward.isForwarded(); }
 		bool busy() const override { return forward.isBusy(); }
-		void start(uint16_t port) override { forward.start(port); }
+		void start(uint16_t port, uint16_t udpPort) override { forward.start(port, udpPort); }
 		void stop() override { forward.stop(); }
 
 	private:
@@ -511,6 +511,8 @@ NetworkPlan planFrom(const QuickDC::Preferences& config)
 	/* An emptied field, saved: there is no address that means, so it is the default. */
 	if (plan.endpoint.bind.empty()) plan.endpoint.bind = QuickDC::Settings::Bind.fallback;
 	plan.endpoint.bind6 = QuickDC::Settings::read(config, QuickDC::Settings::Bind6);
+	/* Ports set by hand are forwarded by hand, one number for both; automatic mode forwards each itself. */
+	plan.endpoint.pairUdp = plan.mode != QuickDC::NetworkMode::Automatic;
 	plan.address = QuickDC::Settings::read(config, QuickDC::Settings::Address);
 	return plan;
 }
@@ -600,9 +602,10 @@ void AutomationState::applyMapping()
 
 	/* Forwarding a port this core could not bind would hand it to whoever holds it. */
 	const uint16_t bound = core->server && core->server->listening(false) ? core->server->boundPort() : 0;
+	const uint16_t udp = core->server && core->server->listeningUdp(false) ? core->server->boundUdpPort() : bound;
 
 	/* What is measured before the gateway answers is about the network without it. */
-	measurement_owed = mapping.apply(gateway, plan.keys.useUpnp && bound, bound);
+	measurement_owed = mapping.apply(gateway, plan.keys.useUpnp && bound, bound, udp);
 }
 
 void AutomationState::considerMapping(const QuickDC::DropVerdict&)
@@ -612,7 +615,8 @@ void AutomationState::considerMapping(const QuickDC::DropVerdict&)
 	const NetworkPlan plan = planFrom(*core->config);
 	GatewayOf gateway(*core->portforward);
 	const uint16_t bound = core->server && core->server->listening(false) ? core->server->boundPort() : 0;
-	measurement_owed = mapping.passive(gateway, plan.keys.useUpnp && bound, bound);
+	const uint16_t udp = core->server && core->server->listeningUdp(false) ? core->server->boundUdpPort() : bound;
+	measurement_owed = mapping.passive(gateway, plan.keys.useUpnp && bound, bound, udp);
 }
 
 /*
@@ -1047,4 +1051,10 @@ uint16_t QuickDC::Core::peerPort() const
 	const uint16_t bound = server ? server->boundPort() : 0;
 	if (bound) return bound;
 	return config ? Settings::peerPort(*config) : 0;
+}
+
+uint16_t QuickDC::Core::searchPort(bool ipv6) const
+{
+	const uint16_t bound = server ? server->boundUdpPort(ipv6) : 0;
+	return bound ? bound : peerPort();
 }

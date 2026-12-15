@@ -659,7 +659,7 @@ void DC::HubSession::sendPartialStatus(QuickDC::Share::SearchRequest* request)
 	}
 
 	QuickDC::Preferences* config = core->config;
-	int myPort = QuickDC::networkModeKeysInForce(*config).activeMode ? core->peerPort() : 0;
+	int myPort = QuickDC::networkModeKeysInForce(*config).activeMode ? core->searchPort() : 0;
 
 	/* NI is what identifies us on an NMDC hub, where we have no client ID. */
 	ADC::Command cmd(FOURCC('U','P','S','R'), getCore().identity->getCID());

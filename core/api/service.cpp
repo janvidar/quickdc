@@ -1224,6 +1224,7 @@ QuickDC::Api::Events::CoreStatus QuickDC::Api::Service::listening() const
 	{
 		status.port = core.server->boundPort();
 		status.configuredPort = core.server->endpoint().port;
+		status.udpPort = core.server->boundUdpPort();
 		status.tcp = core.server->listening(false);
 		status.tcp6 = core.server->listening(true);
 		status.udp = core.server->listeningUdp(false);
@@ -1238,7 +1239,7 @@ void QuickDC::Api::Service::checkStatus()
 {
 	const Events::CoreStatus now = listening();
 	const auto same = [](const Events::CoreStatus& a, const Events::CoreStatus& b) {
-		return a.port == b.port && a.configuredPort == b.configuredPort && a.tcp == b.tcp && a.tcp6 == b.tcp6 && a.udp == b.udp
+		return a.port == b.port && a.configuredPort == b.configuredPort && a.udpPort == b.udpPort && a.tcp == b.tcp && a.tcp6 == b.tcp6 && a.udp == b.udp
 			&& a.udp6 == b.udp6 && a.localHub == b.localHub;
 	};
 

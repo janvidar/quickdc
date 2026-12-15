@@ -22,7 +22,7 @@ namespace {
 
 }
 
-/** How many ports from the configured one up are tried for a pair TCP and UDP both have free. */
+/** How many ports from the configured one up are tried for a pair TCP and UDP both have free, or for TCP alone. */
 #define QUICKDC_PORT_FALLBACK_STEPS 50
 
 namespace QuickDC {
@@ -37,6 +37,12 @@ class DCServer : public Samurai::IO::Net::ServerSocketEventHandler, public Samur
 			std::string bind = "0.0.0.0";
 			/** Empty for no IPv6 peer port. */
 			std::string bind6 = "::";
+			/**
+			 * UDP on the TCP port's number only, as a user forwarding one port by hand
+			 * expects. Otherwise UDP takes that number where it is free and any other
+			 * where it is not, since peers are told the UDP port apart.
+			 */
+			bool pairUdp = true;
 
 			bool operator==(const Endpoint&) const = default;
 		};
@@ -77,8 +83,8 @@ class DCServer : public Samurai::IO::Net::ServerSocketEventHandler, public Samur
 		/** The port peers are taken on, as bound - above the configured one where that was taken - or 0. */
 		uint16_t boundPort() const;
 
-		/** The same for search results and other datagrams, which is the same port wherever both came up. */
-		uint16_t boundUdpPort() const;
+		/** The same for search results and other datagrams: the TCP port's number unless that was taken for UDP and pairUdp is off. */
+		uint16_t boundUdpPort(bool ipv6 = false) const;
 		
 	protected:
 		void EventAcceptError(const Samurai::IO::Net::ServerSocket*, const char* msg) override;

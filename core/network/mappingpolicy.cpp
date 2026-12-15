@@ -7,28 +7,30 @@
 
 #include "quickdc.h"
 
-bool QuickDC::MappingPolicy::apply(Gateway& gateway, bool wanted, uint16_t port)
+bool QuickDC::MappingPolicy::apply(Gateway& gateway, bool wanted, uint16_t port, uint16_t udpPort)
 {
 	const bool want = wanted && !useless;
 	const bool held = gateway.forwarded() || gateway.busy();
 
-	if (held && (!want || mapped != port))
+	if (held && (!want || mapped != port || mappedUdp != udpPort))
 	{
 		gateway.stop();
 		tested = false;
 		mapped = 0;
+		mappedUdp = 0;
 	}
 
 	if (want && !(gateway.forwarded() || gateway.busy()))
 	{
 		mapped = port;
-		gateway.start(port);
+		mappedUdp = udpPort;
+		gateway.start(port, udpPort);
 	}
 
 	return gateway.busy();
 }
 
-bool QuickDC::MappingPolicy::passive(Gateway& gateway, bool wanted, uint16_t port)
+bool QuickDC::MappingPolicy::passive(Gateway& gateway, bool wanted, uint16_t port, uint16_t udpPort)
 {
 	if (gateway.forwarded() && tested)
 	{
@@ -36,5 +38,5 @@ bool QuickDC::MappingPolicy::passive(Gateway& gateway, bool wanted, uint16_t por
 		useless = true;
 	}
 
-	return apply(gateway, wanted, port);
+	return apply(gateway, wanted, port, udpPort);
 }

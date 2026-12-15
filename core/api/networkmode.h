@@ -35,6 +35,9 @@ enum class NetworkMode
 	 * segment for a gateway, neither of which a client does unbidden - so an
 	 * installation that predates this setting is never moved here by the
 	 * migration; see networkMode().
+	 *
+	 * UDP takes the TCP port's number where it is free and another where not, as
+	 * each is forwarded and told to peers apart; elsewhere the two share one number.
 	 */
 	Automatic,
 

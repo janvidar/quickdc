@@ -31,19 +31,19 @@ class MappingPolicy {
 				virtual ~Gateway() { }
 				virtual bool forwarded() const = 0;
 				virtual bool busy() const = 0;
-				virtual void start(uint16_t port) = 0;
+				virtual void start(uint16_t port, uint16_t udpPort) = 0;
 				virtual void stop() = 0;
 		};
 
 		/**
-		 * Bring the gateway in line: ask for a mapping of 'port' where one is
-		 * wanted and none is held or asked for, let go of one that is not wanted
-		 * or is for another port.
+		 * Bring the gateway in line: ask for a mapping of 'port' and 'udpPort' where
+		 * one is wanted and none is held or asked for, let go of one that is not
+		 * wanted or is for other ports.
 		 *
 		 * @return whether an ask is now under way, which is what a measurement
 		 *         should wait for.
 		 */
-		bool apply(Gateway& gateway, bool wanted, uint16_t port);
+		bool apply(Gateway& gateway, bool wanted, uint16_t port, uint16_t udpPort);
 
 		/** The configuration changed: a mapping that did not help gets another chance. */
 		void configurationChanged() { useless = false; }
@@ -64,12 +64,13 @@ class MappingPolicy {
 		 * A verdict of passive. Measured through the mapping, it shows the mapping
 		 * does not help; with none held, one is worth asking for again where wanted.
 		 */
-		bool passive(Gateway& gateway, bool wanted, uint16_t port);
+		bool passive(Gateway& gateway, bool wanted, uint16_t port, uint16_t udpPort);
 
 		bool isUseless() const { return useless; }
 
 	private:
 		uint16_t mapped = 0;
+		uint16_t mappedUdp = 0;
 		bool tested = false;
 		bool useless = false;
 };

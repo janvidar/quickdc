@@ -47,9 +47,9 @@ void QuickDC::DCServer::listen(const Endpoint& endpoint)
 
 	/*
 	 * The configured port, or the first free one above it: one number for TCP and
-	 * UDP both, so a peer told the port finds both services on it. A datagram
-	 * socket binds a port another program holds (SO_REUSEADDR) and would take its
-	 * datagrams, so TCP is bound first and decides.
+	 * UDP both where it can be, so a peer told the port finds both services on it.
+	 * A datagram socket binds a port another program holds (SO_REUSEADDR) and would
+	 * take its datagrams, so TCP is bound first and decides.
 	 */
 	uint16_t port = 0;
 	for (int step = 0; step < QUICKDC_PORT_FALLBACK_STEPS && at.port && at.port + step <= 65535; step++)
@@ -70,8 +70,14 @@ void QuickDC::DCServer::listen(const Endpoint& endpoint)
 			port = trying;
 			break;
 		}
-
 		dgram.reset();
+
+		/* Unpaired, the first port TCP has is kept, and UDP is found a port of its own below. */
+		if (!at.pairUdp)
+		{
+			port = trying;
+			break;
+		}
 		socket.reset();
 	}
 
@@ -82,6 +88,20 @@ void QuickDC::DCServer::listen(const Endpoint& endpoint)
 	}
 	if (port != at.port)
 		QDBG("Port %d is taken; listening on %d", static_cast<int>(at.port), static_cast<int>(port));
+
+	/* Windows reserves port ranges for UDP apart from TCP's, so the ones above may all be taken; then the system picks. */
+	for (int step = 1; !dgram && step <= QUICKDC_PORT_FALLBACK_STEPS + 1; step++)
+	{
+		const uint16_t trying = step <= QUICKDC_PORT_FALLBACK_STEPS && port + step <= 65535 ? static_cast<uint16_t>(port + step) : 0;
+		dgram = Samurai::IO::Net::DatagramSocket::create(core.loop(), this,
+			Samurai::IO::Net::InetSocketAddress(localAddr, trying));
+		if (!dgram->listen()) dgram.reset();
+	}
+
+	if (!dgram)
+		QERR("No port was free for UDP; searches are answered through the hub");
+	else if (dgram->getLocalPort() != port)
+		QDBG("UDP port %d is taken; search results arrive on %d", static_cast<int>(port), static_cast<int>(dgram->getLocalPort()));
 
 	/*
 	 * The same port on the other family, in sockets of its own: a wildcard bound
@@ -100,7 +120,17 @@ void QuickDC::DCServer::listen(const Endpoint& endpoint)
 	Samurai::IO::Net::InetSocketAddress bindAddr6(localAddr6, port);
 
 	socket6 = Samurai::IO::Net::ServerSocket::create(core.loop(), this, bindAddr6);
-	dgram6  = Samurai::IO::Net::DatagramSocket::create(core.loop(), this, bindAddr6);
+
+	/* UDP on the number it has on IPv4, or where unpaired, wherever the system has room. */
+	const uint16_t udp = dgram ? dgram->getLocalPort() : port;
+	for (const uint16_t trying : {udp, static_cast<uint16_t>(0)})
+	{
+		if (trying != udp && at.pairUdp) break;
+		dgram6 = Samurai::IO::Net::DatagramSocket::create(core.loop(), this,
+			Samurai::IO::Net::InetSocketAddress(localAddr6, trying));
+		if (dgram6 && dgram6->listen()) break;
+		dgram6.reset();
+	}
 
 	if (!socket6 || !socket6->listen())
 	{
@@ -108,7 +138,7 @@ void QuickDC::DCServer::listen(const Endpoint& endpoint)
 		socket6.reset();
 	}
 
-	if (!dgram6 || !dgram6->listen())
+	if (!dgram6)
 	{
 		QDBG("No IPv6 search port: could not listen on %s", bindaddr6.c_str());
 		dgram6.reset();
@@ -122,8 +152,9 @@ uint16_t QuickDC::DCServer::boundPort() const
 	return 0;
 }
 
-uint16_t QuickDC::DCServer::boundUdpPort() const
+uint16_t QuickDC::DCServer::boundUdpPort(bool ipv6) const
 {
+	if (ipv6 && dgram6) return dgram6->getLocalPort();
 	if (dgram) return dgram->getLocalPort();
 	if (dgram6) return dgram6->getLocalPort();
 	return 0;

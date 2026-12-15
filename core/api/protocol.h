@@ -1253,6 +1253,8 @@ struct CoreStatus {
 	uint16_t port = 0;
 	/** The port asked for; not 'port' where that one was taken. */
 	uint16_t configuredPort = 0;
+	/** Where search results arrive; in automatic mode not 'port' where UDP had that one taken. 0 where nothing listens. */
+	uint16_t udpPort = 0;
 	bool tcp = false;
 	bool tcp6 = false;
 	bool udp = false;

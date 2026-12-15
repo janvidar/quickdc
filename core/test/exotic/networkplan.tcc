@@ -18,9 +18,11 @@
 #include "config/preferences.h"
 #include "config/settings.h"
 #include "network/hubmanager.h"
+#include "network/portforward.h"
+
+#include "spareport.h"
 
 #include <samurai/io/file.h>
-#include <samurai/io/net/datagram.h>
 #include <samurai/io/net/inetaddress.h>
 #include <samurai/io/net/serversocket.h>
 #include <samurai/io/net/socketaddress.h>
@@ -39,14 +41,12 @@ std::string scratch(const char* leaf)
 		+ "_" + std::to_string(counter++) + "_" + leaf;
 }
 
-class Ignoring : public Samurai::IO::Net::ServerSocketEventHandler, public Samurai::IO::Net::DatagramEventHandler
+class Ignoring : public Samurai::IO::Net::ServerSocketEventHandler
 {
 	public:
 		void EventAcceptError(const Samurai::IO::Net::ServerSocket*, const char*) override { }
 		void EventAcceptSocket(const Samurai::IO::Net::ServerSocket*,
 			std::shared_ptr<Samurai::IO::Net::Socket>) override { }
-		void EventGotDatagram(Samurai::IO::Net::DatagramSocket*, Samurai::IO::Net::DatagramPacket*) override { }
-		void EventDatagramError(const Samurai::IO::Net::DatagramSocket*, const char*) override { }
 };
 
 /* Whether a socket of our own can be bound to 'port' on the loopback just now. */
@@ -60,27 +60,10 @@ bool freeOnLoopback(uint16_t port)
 	return probe && probe->listen();
 }
 
-/*
- * A port the system hands out for TCP that UDP can have as well, as the core binds
- * both. Windows reserves ranges for each protocol apart, so a free TCP port can sit
- * in a block reserved for UDP, along with every port the core would fall back to.
- */
 uint16_t sparePort()
 {
 	Samurai::EventLoop loop;
-	Ignoring nobody;
-	for (int attempt = 0; attempt < 20; attempt++)
-	{
-		Samurai::IO::Net::InetSocketAddress any((uint16_t) 0);
-		auto probe = Samurai::IO::Net::ServerSocket::create(loop, &nobody, any);
-		if (!probe || !probe->listen()) return 0;
-		const uint16_t port = probe->getLocalPort();
-
-		Samurai::IO::Net::InetSocketAddress same(port);
-		auto dgram = Samurai::IO::Net::DatagramSocket::create(loop, &nobody, same);
-		if (dgram && dgram->listen()) return port;
-	}
-	return 0;
+	return SparePort::paired(loop);
 }
 
 /* A hub-only core over scratch files, with a peer port of its own on the loopback. */
@@ -173,6 +156,94 @@ EXO_TEST(networkplan_a_taken_port_moves_up_to_a_free_pair,
 	f.core->config->setNumber("Network", "Port", held);
 	EXO_ASSERT_EQ_INT(f.core->peerPort(), f.core->server->boundPort());
 	EXO_ASSERT(f.core->peerPort() != held);
+	return 1;
+});
+
+#ifndef _WIN32
+/* Paired, as set by hand: UDP taken on the port moves TCP up with it. */
+EXO_TEST(networkplan_paired_a_port_taken_for_udp_moves_both,
+{
+	Fixture f;
+	const uint16_t port = sparePort();
+	if (!port || port > 65000) EXO_SKIP("no spare port");
+	SparePort::UdpHolder other(port);
+	Samurai::EventLoop loop;
+	if (!other.held || SparePort::udpFree(loop, port)) EXO_SKIP("could not hold a UDP port");
+
+	QuickDC::DCServer::Endpoint at;
+	at.port = port;
+	at.bind = "127.0.0.1";
+	at.bind6 = "";
+	QuickDC::DCServer server(*f.core, at);
+	EXO_ASSERT(server.listening(false) && server.listeningUdp(false));
+	EXO_ASSERT(server.boundPort() > port);
+	EXO_ASSERT_EQ_INT(server.boundUdpPort(), server.boundPort());
+	return 1;
+});
+
+/* Unpaired, as in automatic mode: TCP keeps the port, and UDP is told to peers on one of its own. */
+EXO_TEST(networkplan_unpaired_udp_takes_another_port_where_its_own_is_taken,
+{
+	Fixture f;
+	const uint16_t port = sparePort();
+	if (!port || port > 65000) EXO_SKIP("no spare port");
+	SparePort::UdpHolder other(port);
+	Samurai::EventLoop loop;
+	if (!other.held || SparePort::udpFree(loop, port)) EXO_SKIP("could not hold a UDP port");
+
+	QuickDC::DCServer::Endpoint at;
+	at.port = port;
+	at.bind = "127.0.0.1";
+	at.bind6 = "";
+	at.pairUdp = false;
+
+	delete f.core->server;
+	f.core->server = new QuickDC::DCServer(*f.core, at);
+	QuickDC::DCServer& server = *f.core->server;
+	EXO_ASSERT(server.listening(false) && server.listeningUdp(false));
+	EXO_ASSERT_EQ_INT(server.boundPort(), port);
+	EXO_ASSERT(server.boundUdpPort() != 0 && server.boundUdpPort() != port);
+	EXO_ASSERT_EQ_INT(f.core->peerPort(), port);
+	EXO_ASSERT_EQ_INT(f.core->searchPort(), server.boundUdpPort());
+
+	const QuickDC::PeerEndpoint told = QuickDC::peerEndpoint(true, true, "127.0.0.1", "",
+		f.core->peerPort(), nullptr, f.core->searchPort());
+	EXO_ASSERT_EQ_INT(told.port, port);
+	EXO_ASSERT_EQ_INT(told.udpPort, server.boundUdpPort());
+	return 1;
+});
+#endif
+
+/* Unpaired and with nothing in the way, UDP still shares the TCP port's number. */
+EXO_TEST(networkplan_unpaired_udp_keeps_the_number_where_it_is_free,
+{
+	Fixture f;
+	const uint16_t port = sparePort();
+	if (!port || port > 65000) EXO_SKIP("no spare port");
+
+	QuickDC::DCServer::Endpoint at;
+	at.port = port;
+	at.bind = "127.0.0.1";
+	at.bind6 = "";
+	at.pairUdp = false;
+	QuickDC::DCServer server(*f.core, at);
+	EXO_ASSERT(server.listening(false) && server.listeningUdp(false));
+	EXO_ASSERT_EQ_INT(server.boundPort(), port);
+	EXO_ASSERT_EQ_INT(server.boundUdpPort(), port);
+	return 1;
+});
+
+/* The UDP port goes out as itself, and as the same number where none is given. */
+EXO_TEST(networkplan_the_udp_port_is_advertised_apart,
+{
+	const QuickDC::PeerEndpoint same = QuickDC::peerEndpoint(true, true, "10.0.0.1", "", 1411, nullptr);
+	EXO_ASSERT_EQ_INT(same.udpPort, 1411);
+	const QuickDC::PeerEndpoint apart = QuickDC::peerEndpoint(true, true, "10.0.0.1", "", 1411, nullptr, 40000);
+	EXO_ASSERT_EQ_INT(apart.port, 1411);
+	EXO_ASSERT_EQ_INT(apart.udpPort, 40000);
+	const QuickDC::PeerEndpoint six = QuickDC::peerEndpoint6(true, true, "2001:db8::1", 1411, 40001);
+	EXO_ASSERT_EQ_INT(six.udpPort, 40001);
+	EXO_ASSERT_EQ_INT(QuickDC::peerEndpoint6(true, true, "2001:db8::1", 1411).udpPort, 1411);
 	return 1;
 });
 

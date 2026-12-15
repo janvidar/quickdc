@@ -37,6 +37,7 @@
 #include "share/sharemanager.h"
 
 #include "fakegateway.h"
+#include "spareport.h"
 #include "network/adc/adccommon.h"
 #include "network/adc/client/adchubsession.h"
 #include "network/user.h"
@@ -2065,24 +2066,21 @@ class Ignoring final : public Samurai::IO::Net::ServerSocketEventHandler,
 };
 
 /*
- * A port nothing is listening on, found by taking one and letting it go.
+ * A port nothing is listening on, for TCP and UDP both; see spareport.h.
  *
  * DCServer binds whatever the configuration says, so the number has to be settled
  * before it is built for anything to be able to connect to it afterwards.
  */
 uint16_t sparePort()
 {
-	Ignoring nobody;
-	Samurai::IO::Net::InetSocketAddress any((uint16_t) 0);
-	auto probe = Samurai::IO::Net::ServerSocket::create(core->loop(), &nobody, any);
-	if (!probe || probe->getFD() == -1 || !probe->listen()) return 0;
-	return probe->getLocalPort();
+	return SparePort::paired(core->loop());
 }
 
 class ActiveCore
 {
 	public:
-		ActiveCore()
+		/** @param pairUdp false as automatic mode has it; @param port 0 for a spare one. */
+		explicit ActiveCore(bool pairUdp = true, uint16_t port = 0)
 		{
 			QuickDC::Preferences* config = core->config;
 			config->setGroup("Network");
@@ -2091,12 +2089,13 @@ class ActiveCore
 			config->setBool("Active mode", true);
 			config->setString("Bind", "127.0.0.1");
 
-			bound = sparePort();
+			bound = port ? port : sparePort();
 			config->setNumber("Port", bound);
 
 			QuickDC::DCServer::Endpoint at;
 			at.port = bound;
 			at.bind = "127.0.0.1";
+			at.pairUdp = pairUdp;
 			server = new QuickDC::DCServer(*core, at);
 			core->server = server;
 
@@ -2109,6 +2108,7 @@ class ActiveCore
 		}
 
 		uint16_t port() const { return bound; }
+		uint16_t udpPort() const { return server->boundUdpPort(); }
 
 		~ActiveCore()
 		{
@@ -2916,6 +2916,43 @@ bool announcedSupport(Session& s, std::string& out)
 }
 
 }
+
+#ifndef _WIN32
+/* Unpaired, with UDP taken on the port: U4 names the UDP port, and a CTM still the TCP one. */
+EXO_TEST(hubsession_a_udp_port_bound_apart_is_announced_as_itself,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready);
+
+	const uint16_t port = sparePort();
+	if (!port) EXO_SKIP("no spare port");
+	SparePort::UdpHolder other(port);
+	if (!other.held || SparePort::udpFree(core->loop(), port)) EXO_SKIP("could not hold a UDP port");
+
+	ActiveCore active(false, port);
+	EXO_ASSERT_EQ_INT(active.port(), port);
+	EXO_ASSERT(active.udpPort() != 0 && active.udpPort() != port);
+	EXO_ASSERT(s.login());
+
+	std::string inf;
+	EXO_ASSERT(announcedSupport(s, inf));
+	EXO_ASSERT(infField(inf, "U4") == std::to_string(active.udpPort()));
+
+	EXO_ASSERT(announcePeer(s, "BBBB"));
+	const QuickDC::User* peer = s.session->getUser("BBBB");
+	EXO_ASSERT_NOT_NULL(peer);
+	s.hub.drain();
+	s.hub.received.clear();
+	s.session->sendConnectionRequest(peer, "job1");
+
+	std::string line;
+	EXO_ASSERT(s.hub.nextRequest(line));
+	EXO_ASSERT(line.compare(0, 5, "DCTM ") == 0);
+	EXO_ASSERT(line.find(" " + std::to_string(port) + " ") != std::string::npos);
+	return 1;
+});
+#endif
 
 /*
  * Either spelling of the protocol is recognised as encryption.

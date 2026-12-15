@@ -115,6 +115,7 @@ void QuickDC::PortForward::internal_reset()
 	gateway.reset();
 
 	external_port = 0;
+	external_udp_port = 0;
 	tcp_done = false;
 	udp_done = false;
 	forwarded = false;
@@ -123,12 +124,13 @@ void QuickDC::PortForward::internal_reset()
 }
 
 
-void QuickDC::PortForward::start(uint16_t port)
+void QuickDC::PortForward::start(uint16_t port, uint16_t udpPort)
 {
 	if (busy) { internal_fail("a port is already being opened"); return; }
 
 	internal_reset();
 	internal_port = port;
+	internal_udp_port = udpPort ? udpPort : port;
 	busy = true;
 
 	QDBG("Searching for an internet gateway to forward port %d", static_cast<int>(port));
@@ -136,12 +138,13 @@ void QuickDC::PortForward::start(uint16_t port)
 }
 
 
-void QuickDC::PortForward::start(uint16_t port, const Samurai::IO::Net::URL& location)
+void QuickDC::PortForward::start(uint16_t port, const Samurai::IO::Net::URL& location, uint16_t udpPort)
 {
 	if (busy) { internal_fail("a port is already being opened"); return; }
 
 	internal_reset();
 	internal_port = port;
+	internal_udp_port = udpPort ? udpPort : port;
 	busy = true;
 
 	QDBG("Asking the gateway at %s to forward port %d",
@@ -163,6 +166,7 @@ void QuickDC::PortForward::stop()
 	busy = false;
 	forwarded = false;
 	external_port = 0;
+	external_udp_port = 0;
 	tcp_done = false;
 	udp_done = false;
 }
@@ -252,11 +256,14 @@ void QuickDC::PortForward::EventGatewayError(Gateway* from, Error error)
 void QuickDC::PortForward::internal_mapUdp()
 {
 	/*
-	 * Pinned to the port TCP was granted rather than asked for freely: a peer is
-	 * told one number, and a search reply arriving on a different one would be
-	 * lost with nothing to say so.
+	 * Pinned to the port TCP was granted where UDP is bound on TCP's number, so
+	 * the two keep one number outside as they have inside. One bound apart is
+	 * told to peers apart, and takes what the gateway has.
 	 */
-	mapper->addMapping(peerMapping(Protocol::UDP, external_port, internal_port));
+	if (internal_udp_port == internal_port)
+		mapper->addMapping(peerMapping(Protocol::UDP, external_port, internal_port));
+	else
+		mapper->addAnyMapping(peerMapping(Protocol::UDP, internal_udp_port, internal_udp_port));
 }
 
 
@@ -277,6 +284,7 @@ void QuickDC::PortForward::EventMappingAdded(PortMapper* from, const Mapping& ma
 		return;
 	}
 
+	external_udp_port = mapping.externalPort;
 	udp_done = true;
 
 	/*
@@ -348,7 +356,8 @@ QuickDC::PeerEndpoint QuickDC::peerEndpoint(bool wanted, bool listening,
                                             const std::string& configuredAddress,
                                             const std::string& observedAddress,
                                             uint16_t configuredPort,
-                                            const PortForward* forward)
+                                            const PortForward* forward,
+                                            uint16_t udpPort)
 {
 	PeerEndpoint endpoint;
 
@@ -368,10 +377,12 @@ QuickDC::PeerEndpoint QuickDC::peerEndpoint(bool wanted, bool listening,
 	 */
 	endpoint.address = configuredAddress;
 	endpoint.port = configuredPort;
+	endpoint.udpPort = udpPort ? udpPort : configuredPort;
 
 	if (forward && forward->isForwarded())
 	{
 		endpoint.port = forward->getExternalPort();
+		endpoint.udpPort = forward->getExternalUdpPort();
 
 		/*
 		 * The configured address is kept when the gateway did not say what its
@@ -393,7 +404,7 @@ QuickDC::PeerEndpoint QuickDC::peerEndpoint(bool wanted, bool listening,
 
 QuickDC::PeerEndpoint QuickDC::peerEndpoint6(bool wanted, bool listening,
                                              const std::string& observedAddress,
-                                             uint16_t port)
+                                             uint16_t port, uint16_t udpPort)
 {
 	PeerEndpoint endpoint;
 
@@ -406,6 +417,7 @@ QuickDC::PeerEndpoint QuickDC::peerEndpoint6(bool wanted, bool listening,
 	endpoint.active = true;
 	endpoint.address = observedAddress;
 	endpoint.port = port;
+	endpoint.udpPort = udpPort ? udpPort : port;
 
 	return endpoint;
 }

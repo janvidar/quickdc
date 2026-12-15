@@ -1135,7 +1135,7 @@ void ADC::HubSession::collectClientInfo(std::vector<ADC::InfField>& fields)
 	/* Nothing to say for U4 when nothing can reach it, and saying nothing is
 	   also what withdraws a port announced while something still could. */
 	const bool udp4 = endpoint.active && reachableByDatagram(getCore(), config, false);
-	fields.emplace_back("U4", udp4 ? std::to_string(endpoint.port) : std::string());
+	fields.emplace_back("U4", udp4 ? std::to_string(endpoint.udpPort) : std::string());
 
 	if (endpoint.active)
 	{
@@ -1170,7 +1170,7 @@ void ADC::HubSession::collectClientInfo(std::vector<ADC::InfField>& fields)
 	 */
 	fields.emplace_back("I6", publishedIPv6());
 	const bool udp6 = endpoint6.active && reachableByDatagram(getCore(), config, true);
-	fields.emplace_back("U6", udp6 ? std::to_string(endpoint6.port) : std::string());
+	fields.emplace_back("U6", udp6 ? std::to_string(endpoint6.udpPort) : std::string());
 
 	if (endpoint6.active)
 	{
@@ -2453,7 +2453,8 @@ QuickDC::PeerEndpoint ADC::HubSession::ownEndpoint() const
 		QuickDC::Settings::read(*config, QuickDC::Settings::Address),
 		observedAddress,
 		core->peerPort(),
-		core->portforward);
+		core->portforward,
+		core->searchPort());
 }
 
 
@@ -2483,7 +2484,8 @@ QuickDC::PeerEndpoint ADC::HubSession::ownEndpoint6() const
 		QuickDC::networkModeKeysInForce(*core->config).activeMode,
 		core->server != 0 && core->server->listening(true),
 		address,
-		core->peerPort());
+		core->peerPort(),
+		core->searchPort(true));
 }
 
 
@@ -2854,7 +2856,7 @@ void ADC::HubSession::sendPartialStatus(QuickDC::Share::SearchRequest* request)
 	if (indexes.empty()) return;
 
 	QuickDC::Preferences* config = core->config;
-	int port = QuickDC::networkModeKeysInForce(*config).activeMode ? core->peerPort() : 0;
+	int port = QuickDC::networkModeKeysInForce(*config).activeMode ? core->searchPort() : 0;
 
 	/* HI names the hub without the scheme, which is how DC++ reports it. */
 	std::string hubIpPort;

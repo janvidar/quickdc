@@ -200,6 +200,8 @@ class Core {
 
 		/** The peer port as bound - the one picked where 0 was asked for - or as configured where none is. */
 		uint16_t peerPort() const;
+		/** The same for UDP, which in automatic mode may be another number. */
+		uint16_t searchPort(bool ipv6 = false) const;
 		ConnectionManager* connections;
 		HubManager* hubs;
 		QuickDC::Hash::Manager* hash;

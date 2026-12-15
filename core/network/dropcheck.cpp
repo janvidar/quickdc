@@ -466,12 +466,16 @@ bool QuickDC::startDropCheck(Core& core_, bool ipv6)
 	 * and may be a different number: the bound one there is whoever else's mapping.
 	 */
 	uint16_t port = core->server && core->server->listening(ipv6) ? core->server->boundPort() : 0;
+	uint16_t udp = port && core->server->listeningUdp(ipv6) ? core->server->boundUdpPort(ipv6) : port;
 	if (port && !ipv6 && core->portforward && core->portforward->isForwarded())
+	{
 		port = core->portforward->getExternalPort();
+		udp = core->portforward->getExternalUdpPort();
+	}
 
 	core->dropcheck->start(host,
 	                       ipv6 ? Drop::Family::IPv6 : Drop::Family::IPv4,
-	                       port, port,
+	                       port, udp,
 	                       std::optional<Samurai::IO::Net::InetAddress>());
 	return true;
 }

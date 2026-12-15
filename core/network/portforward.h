@@ -107,7 +107,7 @@ class PortForward final
 		 * host on the segment that this one is here, which is the cost of the
 		 * feature and the reason it is asked for rather than assumed.
 		 */
-		void start(uint16_t port);
+		void start(uint16_t port, uint16_t udpPort = 0);
 
 		/**
 		 * Forward 'port' on the gateway whose description is at 'location',
@@ -116,7 +116,7 @@ class PortForward final
 		 * For a network where the gateway is known, or where multicast does not
 		 * survive the path between here and it.
 		 */
-		void start(uint16_t port, const Samurai::IO::Net::URL& location);
+		void start(uint16_t port, const Samurai::IO::Net::URL& location, uint16_t udpPort = 0);
 
 		/**
 		 * Give up the mappings and stop renewing them.
@@ -143,6 +143,7 @@ class PortForward final
 
 		/** Zero until the port is forwarded. */
 		uint16_t getExternalPort() const { return external_port; }
+		uint16_t getExternalUdpPort() const { return external_udp_port; }
 
 		/**
 		 * What the gateway said its outside address is, or null if it has not
@@ -187,6 +188,8 @@ class PortForward final
 
 		uint16_t internal_port = 0;
 		uint16_t external_port = 0;
+		uint16_t internal_udp_port = 0;
+		uint16_t external_udp_port = 0;
 		bool tcp_done = false;
 		bool udp_done = false;
 		bool busy = false;
@@ -204,6 +207,8 @@ struct PeerEndpoint
 	bool active = false;
 	std::string address;
 	uint16_t port = 0;
+	/** Where search results are sent; 'port' unless UDP was bound or granted apart. */
+	uint16_t udpPort = 0;
 };
 
 /**
@@ -231,12 +236,14 @@ struct PeerEndpoint
  *        when nothing has said. ADC hubs report this; NMDC has no way to, so the
  *        NMDC callers pass nothing and rely on the configured value.
  * @param forward    may be null, meaning no attempt is being made to forward
+ * @param udpPort    the UDP port bound, 0 for the same as 'configuredPort'
  */
 PeerEndpoint peerEndpoint(bool wanted, bool listening,
                           const std::string& configuredAddress,
                           const std::string& observedAddress,
                           uint16_t configuredPort,
-                          const PortForward* forward);
+                          const PortForward* forward,
+                          uint16_t udpPort = 0);
 
 /**
  * The same decision for IPv6, which is a shorter one.
@@ -258,10 +265,11 @@ PeerEndpoint peerEndpoint(bool wanted, bool listening,
  * @param observedAddress  where something outside says it sees us on this family,
  *        which is the measurement's own answer where there is one
  * @param port       the port bound, which is the port advertised
+ * @param udpPort    the UDP port bound, 0 for the same as 'port'
  */
 PeerEndpoint peerEndpoint6(bool wanted, bool listening,
                            const std::string& observedAddress,
-                           uint16_t port);
+                           uint16_t port, uint16_t udpPort = 0);
 
 }
 
