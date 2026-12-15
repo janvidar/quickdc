@@ -17,9 +17,13 @@
 #include <shlobj.h>
 #elif defined(__APPLE__)
 #include <mach-o/dyld.h>
+#endif
+
+#if defined(__linux__) || defined(__APPLE__)
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <vector>
 extern char** environ;
 #endif
 
@@ -56,9 +60,42 @@ QuickDC::Update::Installation QuickDC::Update::currentInstallation()
 	return here;
 }
 
+#if defined(__linux__) || defined(__APPLE__)
+
+namespace {
+
+/*
+ * Started and left to run: this process is on its way out. Without what an AppImage's
+ * runtime set for this one, which points into a mount that goes with it.
+ */
+bool start(const char* const argv[])
+{
+	const char* appdir = std::getenv("APPDIR");
+	const std::string mount = appdir ? appdir : "";
+
+	std::vector<char*> env;
+	for (char** each = environ; *each; ++each)
+	{
+		const std::string entry(*each);
+		const std::string name = entry.substr(0, entry.find('='));
+		if (name == "APPDIR" || name == "APPIMAGE" || name == "ARGV0" || name == "OWD") continue;
+		if (!mount.empty() && entry.find(mount) != std::string::npos) continue;
+		env.push_back(*each);
+	}
+	env.push_back(nullptr);
+
+	pid_t pid = 0;
+	return posix_spawn(&pid, argv[0], nullptr, nullptr, const_cast<char* const*>(argv), env.data()) == 0;
+}
+
+}
+
+#endif
+
 #if defined(__linux__)
 
-bool QuickDC::Update::install(const std::string& package, const Installation& here, std::string& why)
+bool QuickDC::Update::install(const std::string& package, const Installation& here, std::string& why,
+                              bool relaunch)
 {
 	if (here.appImage.empty())
 	{
@@ -87,6 +124,12 @@ bool QuickDC::Update::install(const std::string& package, const Installation& he
 	}
 
 	fs::remove(package, ec);
+
+	if (relaunch)
+	{
+		const char* const again[] = {here.appImage.c_str(), nullptr};
+		if (!start(again)) why = "the update is installed, but it could not be started";
+	}
 	return true;
 }
 
@@ -107,7 +150,8 @@ bool run(const char* const argv[])
 
 }
 
-bool QuickDC::Update::install(const std::string& package, const Installation& here, std::string& why)
+bool QuickDC::Update::install(const std::string& package, const Installation& here, std::string& why,
+                              bool relaunch)
 {
 	if (here.bundle.empty())
 	{
@@ -168,12 +212,20 @@ bool QuickDC::Update::install(const std::string& package, const Installation& he
 	fs::remove_all(aside, ignored);
 	fs::remove_all(staging, ignored);
 	fs::remove(package, ignored);
+
+	if (relaunch)
+	{
+		/* -n: this instance is still running, and open would otherwise bring it forward. */
+		const char* const again[] = {"/usr/bin/open", "-n", here.bundle.c_str(), nullptr};
+		if (!start(again)) why = "the update is installed, but it could not be started";
+	}
 	return true;
 }
 
 #elif defined(_WIN32)
 
-bool QuickDC::Update::install(const std::string& package, const Installation& here, std::string& why)
+bool QuickDC::Update::install(const std::string& package, const Installation& here, std::string& why,
+                              bool relaunch)
 {
 	if (here.executable.empty())
 	{
@@ -200,7 +252,8 @@ bool QuickDC::Update::install(const std::string& package, const Installation& he
 	std::wstring command = L"\"" + fs::path(package).wstring() + L"\""
 		L" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NORESTARTAPPLICATIONS"
 		+ std::wstring(everyone ? L" /ALLUSERS" : L" /CURRENTUSER")
-		+ L" /DIR=\"" + directory.wstring() + L"\"";
+		+ L" /DIR=\"" + directory.wstring() + L"\""
+		+ std::wstring(relaunch ? L" /RELAUNCH=1" : L"");
 
 	STARTUPINFOW startup {};
 	startup.cb = sizeof(startup);
@@ -218,7 +271,7 @@ bool QuickDC::Update::install(const std::string& package, const Installation& he
 
 #else
 
-bool QuickDC::Update::install(const std::string&, const Installation&, std::string& why)
+bool QuickDC::Update::install(const std::string&, const Installation&, std::string& why, bool)
 {
 	why = "this platform has no packages to update from";
 	return false;

@@ -33,9 +33,13 @@ Installation currentInstallation();
  * done before this returns on Linux and macOS, and on Windows by an installer
  * started detached, which waits for this process to go.
  *
- * @return false with 'why' saying so, leaving the installation as it was.
+ * @param relaunch start the new version once it is in place. On Windows the
+ *        installer does that, when it is done.
+ * @return false with 'why' saying so, leaving the installation as it was; true
+ *         with 'why' filled in where it is in place and could not be started.
  */
-bool install(const std::string& package, const Installation& here, std::string& why);
+bool install(const std::string& package, const Installation& here, std::string& why,
+             bool relaunch = false);
 
 }
 }
