@@ -20,6 +20,7 @@
 #include "network/hubmanager.h"
 
 #include <samurai/io/file.h>
+#include <samurai/io/net/datagram.h>
 #include <samurai/io/net/inetaddress.h>
 #include <samurai/io/net/serversocket.h>
 #include <samurai/io/net/socketaddress.h>
@@ -38,12 +39,14 @@ std::string scratch(const char* leaf)
 		+ "_" + std::to_string(counter++) + "_" + leaf;
 }
 
-class Ignoring : public Samurai::IO::Net::ServerSocketEventHandler
+class Ignoring : public Samurai::IO::Net::ServerSocketEventHandler, public Samurai::IO::Net::DatagramEventHandler
 {
 	public:
 		void EventAcceptError(const Samurai::IO::Net::ServerSocket*, const char*) override { }
 		void EventAcceptSocket(const Samurai::IO::Net::ServerSocket*,
 			std::shared_ptr<Samurai::IO::Net::Socket>) override { }
+		void EventGotDatagram(Samurai::IO::Net::DatagramSocket*, Samurai::IO::Net::DatagramPacket*) override { }
+		void EventDatagramError(const Samurai::IO::Net::DatagramSocket*, const char*) override { }
 };
 
 /* Whether a socket of our own can be bound to 'port' on the loopback just now. */
@@ -57,14 +60,27 @@ bool freeOnLoopback(uint16_t port)
 	return probe && probe->listen();
 }
 
+/*
+ * A port the system hands out for TCP that UDP can have as well, as the core binds
+ * both. Windows reserves ranges for each protocol apart, so a free TCP port can sit
+ * in a block reserved for UDP, along with every port the core would fall back to.
+ */
 uint16_t sparePort()
 {
 	Samurai::EventLoop loop;
 	Ignoring nobody;
-	Samurai::IO::Net::InetSocketAddress any((uint16_t) 0);
-	auto probe = Samurai::IO::Net::ServerSocket::create(loop, &nobody, any);
-	if (!probe || !probe->listen()) return 0;
-	return probe->getLocalPort();
+	for (int attempt = 0; attempt < 20; attempt++)
+	{
+		Samurai::IO::Net::InetSocketAddress any((uint16_t) 0);
+		auto probe = Samurai::IO::Net::ServerSocket::create(loop, &nobody, any);
+		if (!probe || !probe->listen()) return 0;
+		const uint16_t port = probe->getLocalPort();
+
+		Samurai::IO::Net::InetSocketAddress same(port);
+		auto dgram = Samurai::IO::Net::DatagramSocket::create(loop, &nobody, same);
+		if (dgram && dgram->listen()) return port;
+	}
+	return 0;
 }
 
 /* A hub-only core over scratch files, with a peer port of its own on the loopback. */
