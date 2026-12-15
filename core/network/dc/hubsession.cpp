@@ -389,13 +389,10 @@ void DC::HubSession::onActiveConnect(const char* address, uint16_t port, const c
 		 */
 		if (user) expectPeer(user);
 
+		/* A hub that reached this far before Tor mode came on; its own reconnect will be refused. */
+		if (QuickDC::torMode(*getCore().config)) return;
+
 		auto socket = Samurai::IO::Net::Socket::create(getCore().loop(), nullptr, address, port);
-		if (!socket || !QuickDC::routeOutbound(*getCore().config, *socket,
-			std::string("peer ") + (hub->getUrl() ? hub->getUrl() : "") + " " + (user ? user : "")))
-		{
-			QERR(QUICKDC_TOR_UNUSABLE "; not connecting to %s:%d", address, port);
-			return;
-		}
 		DC::ClientSession* connection = new DC::ClientSession(getCore(), socket, this);
 		socket->setEventHandler(connection);
 		socket->connect();
@@ -794,10 +791,15 @@ void DC::HubSession::connect()
 {
 	reconnect_time = 60;
 
-	if (!QuickDC::routeOutbound(*getCore().config, *socket, std::string("hub ") + (hub->getUrl() ? hub->getUrl() : "")))
+	/*
+	 * Not over Tor at all. NMDC has no way to answer an active searcher but by UDP,
+	 * nor to tell a peer anything but an address to dial, so a client that hides
+	 * its own can only take part in half of it.
+	 */
+	if (QuickDC::torMode(*getCore().config))
 	{
-		QERR(QUICKDC_TOR_UNUSABLE "; not connecting");
-		listener->EventSystemError(QUICKDC_TOR_UNUSABLE "; not connecting");
+		QERR(QUICKDC_TOR_NO_NMDC);
+		listener->EventSystemError(QUICKDC_TOR_NO_NMDC);
 		return;
 	}
 

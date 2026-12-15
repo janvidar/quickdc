@@ -16,6 +16,9 @@ namespace Samurai { namespace IO { namespace Net { class Socket; } } }
 /** What a connection that may not go out says of itself. */
 #define QUICKDC_TOR_UNUSABLE "Tor mode is on and the Tor proxy in the settings is not a host:port"
 
+/** What an NMDC hub is told in Tor mode, where it is not connected to at all. */
+#define QUICKDC_TOR_NO_NMDC "NMDC hubs are not connected to in Tor mode; use an ADC hub"
+
 namespace QuickDC {
 
 class Preferences;
@@ -24,10 +27,11 @@ class Preferences;
  * Tor mode: every connection this client makes goes through Tor's SOCKS port,
  * and one that cannot is not made. See docs/tor.md.
  *
- * What goes through it: hubs, peers, the local hub's check of a claimed address,
- * and web requests (network/webproxy.h). What is not done at all, because it
- * cannot go through a SOCKS port: UDP, the gateway, and the reachability check,
- * which would measure this host rather than Tor. The peer port listens on the
+ * What goes through it: ADC hubs, peers, the local hub's check of a claimed
+ * address, and web requests (network/webproxy.h). What is not done at all: UDP,
+ * the gateway, and the reachability check, which would measure this host rather
+ * than Tor - none can go through a SOCKS port - and NMDC hubs, since NMDC
+ * answers an active searcher by UDP alone. The peer port listens on the
  * loopback alone, for the onion service of a later phase.
  *
  * Each connection names a stream, and Tor keeps distinct streams on distinct

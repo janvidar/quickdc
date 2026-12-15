@@ -449,3 +449,24 @@ EXO_TEST(tor_an_open_hub_is_asked_for_through_tor_when_the_mode_changes,
 	EXO_ASSERT(tor.requests.back().host == "hub.example.invalid");
 	return 1;
 });
+
+/* NMDC is not spoken over Tor: neither through it nor around it. */
+EXO_TEST(tor_an_nmdc_hub_is_not_connected_to,
+{
+	Fixture f("");
+	FakeSocks tor(f.loop());
+	FakeSocks direct(f.loop());
+	if (!tor.listen() || !direct.listen()) EXO_SKIP("cannot listen");
+	f.core->config->setString("Network", "Tor proxy", tor.address());
+
+	Listener listener;
+	Samurai::IO::Net::URL url("dchub://127.0.0.1:" + std::to_string(direct.port()));
+	QuickDC::Hub hub(*f.core, &listener, &url);
+	hub.connect();
+
+	pump(f.loop(), [&] { return tor.accepted + direct.accepted > 0; }, 500);
+	EXO_ASSERT(tor.accepted == 0 && direct.accepted == 0);
+	EXO_ASSERT(!listener.errors.empty());
+	EXO_ASSERT(listener.errors.back().find("NMDC") != std::string::npos);
+	return 1;
+});
