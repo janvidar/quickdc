@@ -1,0 +1,10 @@
+# A hub and an active user on the internet, a stand-in for the Tor network on
+# it, and a client in Tor mode behind a home router whose container lets nothing
+# out but to Tor (run.sh, seal=on).
+net wan
+net home
+node r1  router wan.11 home.254 nat=home
+node tor tor    wan.40
+node hub public wan.20
+node w   public wan.30
+node a   client home.10 seal=on

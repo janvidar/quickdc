@@ -10,7 +10,7 @@
 #                                     other is a lan behind a router; ipv6=on
 #                                     is dual stack, only has no IPv4
 #   node NAME ROLE ADDR... [nat=MODE] [upnp=on] [fw6=open] [link=NETEM]
-#                          [cut=BYTES:SECONDS] [also=CORE,...]
+#                          [cut=BYTES:SECONDS] [also=CORE,...] [seal=on]
 #                                     a container; ADDR is NET.HOST, e.g. wan.20,
 #                                     which is an address in each family NET has
 #
@@ -19,7 +19,14 @@
 # a lan, default route through that lan's router), public (on the wan) or drop
 # (on the wan: a reachability server, drop/dropserver.py, known to every
 # container as drop.test, ipv4.drop.test and ipv6.drop.test and trusted by every
-# qdc; the script gets its name as ${DROP}). Every client and public node runs a qdc
+# qdc; the script gets its name as ${DROP}), or tor (on the wan: a stand-in for the
+# Tor network, the SOCKS5 exit of faketor --exit on port 9050, which resolves
+# NAME.test for every public node; needs FAKETOR, the test build's faketor, and
+# the script gets ${TOR_PROGRAM}, the same faketor for a client's "Tor program").
+# seal=on on a client is Tor mode's leak check: its container may send nothing
+# but to the tor node's SOCKS port, loopback aside, and what else it tried to
+# reach is kept and fails the run, named. Its own faketor forwards to the exit.
+# Every client and public node runs a qdc
 # agent with one core named after the node; the script addresses it as @NAME.
 # also=x,y adds cores x and y to that agent, so they share its host; they start
 # before the node's own core, so what they bind it finds taken.
@@ -122,7 +129,7 @@ defines=()
 nets=()
 declare -A net_subnet net_subnet6 net_family
 nodes=()
-declare -A node_role node_addrs node_nat node_upnp node_also node_fw6 node_link node_cut
+declare -A node_role node_addrs node_nat node_upnp node_also node_fw6 node_link node_cut node_seal
 
 while read -r word rest
 do
@@ -150,6 +157,7 @@ do
 		node_fw6[$name]=closed
 		node_link[$name]=
 		node_cut[$name]=
+		node_seal[$name]=off
 		for arg
 		do
 			case "$arg" in
@@ -164,6 +172,7 @@ do
 				node_link[$name]=${netem//\// }
 				;;
 			cut=*) node_cut[$name]=${arg#cut=} ;;
+			seal=*) node_seal[$name]=${arg#seal=} ;;
 			*) node_addrs[$name]="${node_addrs[$name]} $arg" ;;
 			esac
 		done
@@ -355,11 +364,35 @@ do
 		|| skip "cannot start $name: $(cat "$rundir/log/$name.run")"
 done
 
+tor_at=
+for name in "${nodes[@]}"
+do
+	[ "${node_role[$name]}" = tor ] || continue
+	set -- ${node_addrs[$name]}
+	define_ips "$name" "$1"
+	[ -x "${FAKETOR:-}" ] || skip "no faketor (set FAKETOR to the test build's faketor)"
+	tor_at=$(ip_of "$1")
+	names=()
+	for other in "${nodes[@]}"
+	do
+		[ "${node_role[$other]}" = public ] || continue
+		set -- ${node_addrs[$other]}
+		names+=(--add-host "$other.test:$(ip_of "$1")")
+	done
+	podman run -d --name "$run-$name" "${common[@]}" "$name" $(network_args "$name") --cap-add NET_ADMIN "${names[@]}" \
+		-v "$(dirname "$(readlink -f "$FAKETOR")"):/opt/faketor:ro" -v "$rundir:/run/qdc" \
+		"$host_image" sh -c "$(wan_setup "$name") exec /opt/faketor/$(basename "$FAKETOR") --exit $tor_at:9050 \
+			>/run/qdc/log/$name.socks 2>&1" >/dev/null 2>"$rundir/log/$name.run" \
+		|| skip "cannot start $name: $(cat "$rundir/log/$name.run")"
+	defines+=(-D "TOR_PROGRAM=/opt/faketor/$(basename "$FAKETOR")")
+done
+
 for name in "${nodes[@]}"
 do
 	case "${node_role[$name]}" in
 	router) wait_for -f "$rundir/log/$name.ready" "$name" ;;
 	drop) wait_for -f "$rundir/drop/ready" "$name" ;;
+	tor) wait_for -s "$rundir/log/$name.socks" "$name" ;;
 	esac
 done
 
@@ -370,7 +403,7 @@ qdc_dir=$(dirname "$qdc")
 for name in "${nodes[@]}"
 do
 	role=${node_role[$name]}
-	[ "$role" = router ] || [ "$role" = drop ] && continue
+	[ "$role" = router ] || [ "$role" = drop ] || [ "$role" = tor ] && continue
 	set -- ${node_addrs[$name]}
 	define_ips "$name" "$1"
 	caps=(--cap-add NET_ADMIN)
@@ -391,10 +424,36 @@ do
 		connect+=(--connect "$also=$rundir/sock/$name")
 	done
 	cores="$cores --core $name"
+	sealing=()
+	launch="exec /opt/qdc/$(basename "$qdc")"
+	after=
+	if [ "${node_seal[$name]}" = on ]
+	then
+		[ -n "$tor_at" ] || fail "$topology: $name is sealed but there is no tor node"
+		# Everything but the exit's SOCKS port is dropped, and where it was going kept.
+		# ICMPv6 is the kernel's neighbour discovery; nothing here sends it on purpose.
+		cat >"$rundir/$name.seal.nft" <<NFT
+table inet seal {
+	set leaked4 { type ipv4_addr . inet_proto . inet_service; flags dynamic; }
+	set leaked6 { type ipv6_addr . inet_proto . inet_service; flags dynamic; }
+	chain output {
+		type filter hook output priority filter; policy accept;
+		oif "lo" accept
+		ip daddr $tor_at tcp dport 9050 accept
+		meta l4proto icmpv6 accept
+		meta nfproto ipv4 update @leaked4 { ip daddr . meta l4proto . th dport } counter drop
+		meta nfproto ipv6 update @leaked6 { ip6 daddr . meta l4proto . th dport } counter drop
+	}
+}
+NFT
+		sealing=(-e "FAKETOR_UPSTREAM=$tor_at:9050" -v "$(dirname "$(readlink -f "$FAKETOR")"):/opt/faketor:ro")
+		launch="nft -f /run/qdc/$name.seal.nft && /opt/qdc/$(basename "$qdc")"
+		after="; status=\$?; nft list table inet seal >/run/qdc/log/$name.seal; exit \$status"
+	fi
 	podman run -d --name "$run-$name" "${common[@]}" "$name" $(network_args "$name") "${caps[@]}" "${agent_env[@]}" \
-		-v "$qdc_dir:/opt/qdc:ro" -v "$rundir:/run/qdc" \
-		"$host_image" sh -c "$route exec /opt/qdc/$(basename "$qdc") --serve /run/qdc/sock/$name \
-			$cores --home /run/qdc/home >/run/qdc/log/$name.out 2>/run/qdc/log/$name.err" \
+		"${sealing[@]}" -v "$qdc_dir:/opt/qdc:ro" -v "$rundir:/run/qdc" \
+		"$host_image" sh -c "$route $launch --serve /run/qdc/sock/$name \
+			$cores --home /run/qdc/home >/run/qdc/log/$name.out 2>/run/qdc/log/$name.err $after" \
 		>/dev/null 2>"$rundir/log/$name.run" \
 		|| skip "cannot start $name: $(cat "$rundir/log/$name.run")"
 	connect+=(--connect "$name=$rundir/sock/$name")
@@ -416,8 +475,21 @@ status=$?
 # The agents end with the controller; their exit is where LeakSanitizer reports.
 for name in "${nodes[@]}"
 do
-	case "${node_role[$name]}" in router|drop) continue ;; esac
+	case "${node_role[$name]}" in router|drop|tor) continue ;; esac
 	timeout 30 podman wait "$run-$name" >/dev/null 2>&1
+	if [ "${node_seal[$name]}" = on ]
+	then
+		if [ ! -s "$rundir/log/$name.seal" ]
+		then
+			echo "net: $name's seal said nothing of what it stopped" >&2
+			[ $status -ne 0 ] || status=1
+		elif grep -q "elements" "$rundir/log/$name.seal"
+		then
+			echo "net: $name is sealed, and tried to reach these other than through Tor (address . protocol . port):" >&2
+			sed -n '/elements/,/}/p' "$rundir/log/$name.seal" >&2
+			[ $status -ne 0 ] || status=1
+		fi
+	fi
 	if grep -qE "ERROR: (Address|Leak)Sanitizer|runtime error:" "$rundir/log/$name.err" 2>/dev/null
 	then
 		echo "net: a sanitizer reported in agent $name" >&2
@@ -441,6 +513,10 @@ then
 		drop)
 			echo "--- reachability server $name" >&2
 			tail -n 30 "$rundir/log/$name.err" >&2
+			;;
+		tor)
+			echo "--- Tor exit $name" >&2
+			tail -n 30 "$rundir/log/$name.socks" >&2
 			;;
 		*)
 			echo "--- agent $name" >&2

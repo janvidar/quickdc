@@ -14,6 +14,12 @@
  * FAKETOR_MODE in the environment says how to misbehave: "exit" exits with
  * status 1 at once; "drop" closes the control connection once bootstrapped.
  * Its process ID is written to fake.pid beside the data directory.
+ *
+ * Its SOCKS port carries connections on POSIX, for the net tests' sealed Tor-mode
+ * client (cli/tests/net/run.sh): to FAKETOR_UPSTREAM, a SOCKS5 host:port, where
+ * that is set, and otherwise straight to where each asks. "faketor --exit
+ * HOST:PORT" is that SOCKS port alone, as the exit those clients go out through,
+ * printing what each connection asked for. Onion addresses are not reached.
  */
 
 #include <samurai/eventloop.h>
@@ -27,10 +33,22 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
+
+#if !defined(_WIN32)
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <mutex>
+#include <thread>
+#endif
 
 namespace {
 
@@ -61,6 +79,250 @@ std::string hex(const std::string& bytes)
 	}
 	return out;
 }
+
+#if !defined(_WIN32)
+/* A SOCKS5 server on blocking sockets, a thread per connection: test code, kept plain. */
+namespace Socks {
+
+std::mutex printing;
+
+bool readAll(int fd, void* to, size_t size)
+{
+	auto* at = static_cast<uint8_t*>(to);
+	while (size)
+	{
+		const ssize_t got = ::read(fd, at, size);
+		if (got <= 0) return false;
+		at += got;
+		size -= static_cast<size_t>(got);
+	}
+	return true;
+}
+
+bool writeAll(int fd, const void* from, size_t size)
+{
+	const auto* at = static_cast<const uint8_t*>(from);
+	while (size)
+	{
+		const ssize_t put = ::send(fd, at, size, MSG_NOSIGNAL);
+		if (put <= 0) return false;
+		at += put;
+		size -= static_cast<size_t>(put);
+	}
+	return true;
+}
+
+bool split(const std::string& address, std::string& host, std::string& port)
+{
+	const size_t colon = address.rfind(':');
+	if (colon == std::string::npos) return false;
+	host = address.substr(0, colon);
+	port = address.substr(colon + 1);
+	if (host.size() > 2 && host.front() == '[' && host.back() == ']') host = host.substr(1, host.size() - 2);
+	return true;
+}
+
+int dial(const std::string& host, const std::string& port)
+{
+	addrinfo hints {};
+	hints.ai_family = AF_UNSPEC;
+	hints.ai_socktype = SOCK_STREAM;
+	addrinfo* found = nullptr;
+	if (getaddrinfo(host.c_str(), port.c_str(), &hints, &found) != 0) return -1;
+	int fd = -1;
+	for (addrinfo* one = found; one && fd < 0; one = one->ai_next)
+	{
+		fd = ::socket(one->ai_family, one->ai_socktype, one->ai_protocol);
+		if (fd >= 0 && ::connect(fd, one->ai_addr, one->ai_addrlen) != 0)
+		{
+			::close(fd);
+			fd = -1;
+		}
+	}
+	freeaddrinfo(found);
+	return fd;
+}
+
+int listenOn(const std::string& host, const std::string& port)
+{
+	addrinfo hints {};
+	hints.ai_family = AF_UNSPEC;
+	hints.ai_socktype = SOCK_STREAM;
+	hints.ai_flags = AI_PASSIVE | AI_NUMERICHOST;
+	addrinfo* found = nullptr;
+	if (getaddrinfo(host.c_str(), port.c_str(), &hints, &found) != 0) return -1;
+	int fd = ::socket(found->ai_family, found->ai_socktype, found->ai_protocol);
+	const int on = 1;
+	if (fd >= 0) setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
+	if (fd >= 0 && (::bind(fd, found->ai_addr, found->ai_addrlen) != 0 || ::listen(fd, 64) != 0))
+	{
+		::close(fd);
+		fd = -1;
+	}
+	freeaddrinfo(found);
+	return fd;
+}
+
+uint16_t portOf(int fd)
+{
+	sockaddr_storage at {};
+	socklen_t size = sizeof(at);
+	getsockname(fd, reinterpret_cast<sockaddr*>(&at), &size);
+	if (at.ss_family == AF_INET6) return ntohs(reinterpret_cast<sockaddr_in6*>(&at)->sin6_port);
+	return ntohs(reinterpret_cast<sockaddr_in*>(&at)->sin_port);
+}
+
+/* The greeting and CONNECT as a client sends them; any username and password is taken, as Tor takes them. */
+bool request(int fd, std::string& host, uint16_t& port)
+{
+	uint8_t head[2];
+	if (!readAll(fd, head, 2) || head[0] != 5) return false;
+	std::vector<uint8_t> methods(head[1]);
+	if (!readAll(fd, methods.data(), methods.size())) return false;
+	uint8_t method = 0xFF;
+	for (uint8_t one : methods) if (one == 2 || (one == 0 && method == 0xFF)) method = one;
+	const uint8_t chosen[2] = {5, method};
+	if (!writeAll(fd, chosen, 2) || method == 0xFF) return false;
+	if (method == 2)
+	{
+		uint8_t size[2];
+		std::string skip(255, '\0');
+		if (!readAll(fd, size, 2) || !readAll(fd, skip.data(), size[1]) || !readAll(fd, size, 1)
+			|| !readAll(fd, skip.data(), size[0]))
+			return false;
+		const uint8_t ok[2] = {1, 0};
+		if (!writeAll(fd, ok, 2)) return false;
+	}
+
+	uint8_t ask[4];
+	if (!readAll(fd, ask, 4) || ask[0] != 5 || ask[1] != 1) return false;
+	char text[INET6_ADDRSTRLEN] = "";
+	if (ask[3] == 1)
+	{
+		uint8_t ip[4];
+		if (!readAll(fd, ip, 4)) return false;
+		host = inet_ntop(AF_INET, ip, text, sizeof(text));
+	}
+	else if (ask[3] == 4)
+	{
+		uint8_t ip[16];
+		if (!readAll(fd, ip, 16)) return false;
+		host = inet_ntop(AF_INET6, ip, text, sizeof(text));
+	}
+	else if (ask[3] == 3)
+	{
+		uint8_t size;
+		if (!readAll(fd, &size, 1)) return false;
+		host.assign(size, '\0');
+		if (!readAll(fd, host.data(), size)) return false;
+	}
+	else return false;
+	uint8_t at[2];
+	if (!readAll(fd, at, 2)) return false;
+	port = static_cast<uint16_t>(at[0] << 8 | at[1]);
+	return true;
+}
+
+void reply(int fd, uint8_t code)
+{
+	const uint8_t answer[10] = {5, code, 0, 1, 0, 0, 0, 0, 0, 0};
+	writeAll(fd, answer, sizeof(answer));
+}
+
+/* As a client of the upstream's SOCKS port, for host:port. */
+bool through(int fd, const std::string& host, uint16_t port)
+{
+	const uint8_t hello[3] = {5, 1, 0};
+	uint8_t answer[4];
+	if (!writeAll(fd, hello, 3) || !readAll(fd, answer, 2) || answer[1] != 0) return false;
+	std::string ask = {5, 1, 0, 3, static_cast<char>(host.size())};
+	ask += host;
+	ask += static_cast<char>(port >> 8);
+	ask += static_cast<char>(port & 0xFF);
+	if (!writeAll(fd, ask.data(), ask.size()) || !readAll(fd, answer, 4) || answer[1] != 0) return false;
+	size_t rest = answer[3] == 1 ? 4 : answer[3] == 4 ? 16 : 0;
+	if (answer[3] == 3)
+	{
+		uint8_t size;
+		if (!readAll(fd, &size, 1)) return false;
+		rest = size;
+	}
+	std::string skip(rest + 2, '\0');
+	return readAll(fd, skip.data(), skip.size());
+}
+
+void splice(int a, int b)
+{
+	pollfd both[2] = {{a, POLLIN, 0}, {b, POLLIN, 0}};
+	char chunk[16384];
+	for (;;)
+	{
+		if (poll(both, 2, -1) < 0) break;
+		bool more = true;
+		for (int n = 0; n < 2 && more; n++)
+		{
+			if (!(both[n].revents & (POLLIN | POLLHUP | POLLERR))) continue;
+			const ssize_t got = ::read(both[n].fd, chunk, sizeof(chunk));
+			more = got > 0 && writeAll(both[1 - n].fd, chunk, static_cast<size_t>(got));
+		}
+		if (!more) break;
+	}
+	::close(a);
+	::close(b);
+}
+
+void carry(int fd, std::string upstream, FILE* log)
+{
+	std::string host;
+	uint16_t port = 0;
+	if (!request(fd, host, port))
+	{
+		::close(fd);
+		return;
+	}
+
+	int out = -1;
+	if (host.size() > 6 && host.compare(host.size() - 6, 6, ".onion") == 0) out = -1;
+	else if (upstream.empty()) out = dial(host, std::to_string(port));
+	else
+	{
+		std::string upHost, upPort;
+		if (split(upstream, upHost, upPort)) out = dial(upHost, upPort);
+		if (out >= 0 && !through(out, host, port))
+		{
+			::close(out);
+			out = -1;
+		}
+	}
+
+	if (log)
+	{
+		std::lock_guard<std::mutex> hold(printing);
+		std::fprintf(log, "%s %s:%u\n", out >= 0 ? "connected" : "failed", host.c_str(), port);
+		std::fflush(log);
+	}
+	if (out < 0)
+	{
+		reply(fd, 4);
+		::close(fd);
+		return;
+	}
+	reply(fd, 0);
+	splice(fd, out);
+}
+
+void serve(int listener, std::string upstream, FILE* log)
+{
+	for (;;)
+	{
+		const int fd = ::accept(listener, nullptr, nullptr);
+		if (fd < 0) continue;
+		std::thread(carry, fd, upstream, log).detach();
+	}
+}
+
+}
+#endif
 
 class Listener : public Samurai::IO::Net::ServerSocketEventHandler
 {
@@ -218,6 +480,19 @@ int main(int argc, char** argv)
 	const std::string how = mode ? mode : "";
 	if (how == "exit") return 1;
 
+#if !defined(_WIN32)
+	if (argc == 3 && std::string(argv[1]) == "--exit")
+	{
+		std::string host, port;
+		const int listener = Socks::split(argv[2], host, port) ? Socks::listenOn(host, port) : -1;
+		if (listener < 0) return 4;
+		std::printf("listening %s\n", argv[2]);
+		std::fflush(stdout);
+		Socks::serve(listener, "", stdout);
+		return 0;
+	}
+#endif
+
 	std::string torrc;
 	for (int n = 1; n + 1 < argc; n++)
 		if (std::string(argv[n]) == "-f") torrc = argv[n + 1];
@@ -245,12 +520,21 @@ int main(int argc, char** argv)
 	std::ofstream(cookieFile, std::ios::binary | std::ios::trunc) << cookie;
 
 	Samurai::EventLoop loop;
-	Listener socks(loop);
-	if (!socks.listen()) return 4;
 	Session::Shared shared;
 	shared.cookie = cookie;
 	shared.cookieFile = cookieFile;
+#if defined(_WIN32)
+	Listener socks(loop);
+	if (!socks.listen()) return 4;
 	shared.socks = socks.port();
+#else
+	const int socks = Socks::listenOn("127.0.0.1", "0");
+	if (socks < 0) return 4;
+	shared.socks = Socks::portOf(socks);
+	const char* upstream = std::getenv("FAKETOR_UPSTREAM");
+	FILE* log = std::fopen((data + "/../socks.log").c_str(), "a");
+	std::thread(Socks::serve, socks, std::string(upstream ? upstream : ""), log).detach();
+#endif
 	shared.drop = how == "drop";
 	Control control(loop, shared);
 	if (!control.listen()) return 4;

@@ -188,6 +188,11 @@ if(QDC_SHELL_TESTS)
     # DROP's own server, for the topologies with a reachability server on the wan:
     # cd drop && CGO_ENABLED=0 go build ./cmd/dropd. Those tests skip without it.
     find_program(QUICKDC_DROPD dropd DOC "DROP's server, dropd, for the net tests")
+    # The stand-in Tor of the Tor-mode topologies, built with the core's tests.
+    set(net_faketor)
+    if(TARGET quickdc_faketor)
+        set(net_faketor "$<TARGET_FILE:quickdc_faketor>")
+    endif()
     # test|topology|script|definitions (comma separated)
     foreach(spec
             "public_hub_two_lans|public-hub-two-lans|public-hub-two-lans|"
@@ -202,7 +207,8 @@ if(QDC_SHELL_TESTS)
             "ipv6_traversal|ipv6-closed|ipv6-traversal|"
             "lossy_link|lossy|lossy|"
             "link_cut|link-cut|link-cut|"
-            "router_restart|link-reboot|link-cut|")
+            "router_restart|link-reboot|link-cut|"
+            "tor_leaks|tor-sealed|tor-leaks|")
         string(REPLACE "|" ";" parts "${spec}")
         list(GET parts 0 test)
         list(GET parts 1 topology)
@@ -220,7 +226,7 @@ if(QDC_SHELL_TESTS)
                     ${net}/${script}.qdc --quiet ${defines})
         set_tests_properties(cli_net_${test} PROPERTIES
             LABELS net SKIP_RETURN_CODE 77 TIMEOUT 300
-            ENVIRONMENT "DROPD=${QUICKDC_DROPD}")
+            ENVIRONMENT "DROPD=${QUICKDC_DROPD};FAKETOR=${net_faketor}")
     endforeach()
     endif()
 

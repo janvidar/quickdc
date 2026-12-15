@@ -1,0 +1,70 @@
+# Tor mode leaks nothing: a, sealed so that only Tor's SOCKS port is reachable,
+# runs its own Tor (faketor, going out through the tor node), joins the hub by
+# a name only the Tor side can resolve, chats, searches, downloads from w,
+# is browsed by w (which a dials back for), and is asked for everything else
+# that could go out on its own: a hub list, an update check, a reachability
+# check, UPnP and a network change. run.sh fails the run with whatever a tried
+# to reach other than through Tor.
+
+preset application Network Bind6 ""
+preset application Network Port 4111
+@hub preset application Network Mode advanced
+@hub preset application Network Bind ${IP_hub}
+@hub preset application Network "Active mode" 1
+@hub preset application "Local hub" Enabled 1
+@hub preset application User Nickname hubby
+@w preset application Network Mode advanced
+@w preset application Network Bind ${IP_w}
+@w preset application Network "Active mode" 1
+@w preset application User Nickname wally
+@a preset application Network Mode tor
+@a preset application Network "Tor program" ${TOR_PROGRAM}
+@a preset application Network Bind 0.0.0.0
+@a preset application Network "Active mode" 1
+@a preset application Network UseUPnP 1
+@a preset application Network "Reachability server" reach.test
+@a preset application Hublists Total 1
+@a preset application Hublists "List 0" http://lists.test/hublist.xml
+@a preset application Updates Channel nightly
+@a preset application Updates Feed https://updates.test
+@a preset application User Nickname alice
+
+@w file share/w.bin 1M 31
+@w share share as files
+@a file share/a.bin 256k 32
+@a share share as mine
+@w wait ShareStatus hashing=false files=1 timeout=30s
+@a wait ShareStatus hashing=false files=1 timeout=30s
+
+@hub open adc://${IP_hub}:4111 as hub
+@hub connect hub
+@hub wait HubStatusChanged hub=hub status=LoggedIn timeout=30s
+@w open adc://${IP_hub}:4111 as hub
+@w connect hub
+@w wait HubStatusChanged hub=hub status=LoggedIn timeout=30s
+
+@a wait CoreStatus tor=ready timeout=30s
+@a hublist-refresh force
+@a update
+@a measure
+@a network-changed
+
+@a open adc://hub.test:4111 as hub
+@a connect hub
+@a wait HubStatusChanged hub=hub status=LoggedIn timeout=30s
+@a chat hub "hello through tor"
+@w wait ChatReceived hub=hub line.text="hello through tor" line.from.nick=alice
+
+@a wait UserUpdated hub=hub user.nick=wally
+@a search w.bin as s1
+@a wait SearchResult hub=hub search=$s1 hit.user.nick=wally timeout=20s
+@a download hub w.bin from wally
+@a wait DownloadCompleted size=1048576 timeout=60s
+@a expect-file downloads/w.bin same-as ../w/share/w.bin
+
+@w wait UserUpdated hub=hub user.nick=alice
+@w browse hub alice
+@w wait FilelistReady root.dirs.0.name=mine root.dirs.0.files.*.name=a.bin timeout=30s
+
+@a wait HubListSources sources.0.fetching=false sources.0.error!="" timeout=30s
+@a wait UpdateFailed why=Unreachable timeout=30s
