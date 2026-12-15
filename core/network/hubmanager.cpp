@@ -257,6 +257,12 @@ size_t QuickDC::HubManager::countHubsOperator(const HubSession* except) {
 }
 
 
+void QuickDC::HubManager::reroute() {
+	/* A copy: a hub that reconnects may come and go from the list on the way. */
+	const std::vector<Hub*> open = hubs;
+	for (Hub* hub : open) hub->reroute();
+}
+
 void QuickDC::HubManager::refreshIdentity() {
 	for (size_t i = 0; i < hubs.size(); i++) hubs[i]->refreshIdentity();
 

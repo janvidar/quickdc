@@ -4,6 +4,7 @@
  */
 
 #include "network/adc/server/claimcheck.h"
+#include "network/tor.h"
 
 #include "debug/dbg.h"
 #include "network/adc/adccommon.h"
@@ -139,6 +140,14 @@ ADC::LocalHub::ClaimCheck::ClaimCheck(Hub* hub_, sid_t sid_, const std::string& 
 		static_cast<int>(port));
 
 	socket = Samurai::IO::Net::Socket::create(hub->loop(), this, address, port);
+
+	/* A claimed address is anybody's choice, and dialling it directly would show them this host. */
+	if (socket && !QuickDC::routeOutbound(hub->configuration(), *socket, "claim check"))
+	{
+		QERR(QUICKDC_TOR_UNUSABLE "; not checking %s:%d", address.c_str(), static_cast<int>(port));
+		socket.reset();
+	}
+
 	if (!socket)
 	{
 		finished = std::chrono::steady_clock::now();

@@ -20,6 +20,7 @@ const char SERVER[] = "Reachability server";
 const char AUTOMATIC[] = "automatic";
 const char ADVANCED[] = "advanced";
 const char PASSIVE[] = "passive";
+const char TOR[] = "tor";
 
 }
 
@@ -30,6 +31,7 @@ const char* QuickDC::toString(QuickDC::NetworkMode mode)
 		case NetworkMode::Automatic: return AUTOMATIC;
 		case NetworkMode::Advanced:  return ADVANCED;
 		case NetworkMode::Passive:   return PASSIVE;
+		case NetworkMode::Tor:       return TOR;
 	}
 
 	return ADVANCED;
@@ -41,6 +43,7 @@ QuickDC::NetworkMode QuickDC::networkModeFrom(const std::string& text,
 	if (text == AUTOMATIC) return NetworkMode::Automatic;
 	if (text == ADVANCED)  return NetworkMode::Advanced;
 	if (text == PASSIVE)   return NetworkMode::Passive;
+	if (text == TOR)       return NetworkMode::Tor;
 
 	return fallback;
 }
@@ -98,6 +101,13 @@ QuickDC::NetworkModeKeys QuickDC::networkModeKeys(QuickDC::NetworkMode mode,
 			 * in somebody's network that nothing is using - and a claim to be
 			 * reachable would have peers dial a port this client is not offering.
 			 */
+			keys.activeMode = false;
+			keys.useUpnp = false;
+			keys.forceActive = false;
+			break;
+
+		case NetworkMode::Tor:
+			/* As passive, and the server is kept for leaving Tor mode: nothing asks it here; see network/tor.h. */
 			keys.activeMode = false;
 			keys.useUpnp = false;
 			keys.forceActive = false;

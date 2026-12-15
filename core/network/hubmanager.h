@@ -106,6 +106,9 @@ class HubManager : public Samurai::TimerListener {
 		/** Have every hub take on the identity the settings now give it; see Hub::refreshIdentity(). */
 		void refreshIdentity();
 
+		/** Have every open hub connect again by the route the mode now gives it; see Hub::reroute(). */
+		void reroute();
+
 		/** True while an update is scheduled but has not been sent. */
 		bool isClientInfoUpdatePending() const { return info_timer != 0; }
 

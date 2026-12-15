@@ -23,6 +23,7 @@ set(QUICKDC_SOURCES
     network/filesource.cpp
     network/hublist.cpp
     network/webproxy.cpp
+    network/tor.cpp
     update/feed.cpp
     update/install.cpp
     update/keys.cpp

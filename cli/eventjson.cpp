@@ -231,6 +231,7 @@ const char* name(Ev::ReachabilityCheckFailed::Why why)
 		case W::NoConfiguration: return "NoConfiguration";
 		case W::NoServer:        return "NoServer";
 		case W::CheckFailed:     return "CheckFailed";
+		case W::TorMode:         return "TorMode";
 	}
 	return "?";
 }
@@ -340,6 +341,7 @@ const char* name(QuickDC::NetworkMode mode)
 		case QuickDC::NetworkMode::Automatic: return "automatic";
 		case QuickDC::NetworkMode::Advanced:  return "advanced";
 		case QuickDC::NetworkMode::Passive:   return "passive";
+		case QuickDC::NetworkMode::Tor:       return "tor";
 	}
 	return "?";
 }

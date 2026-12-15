@@ -316,6 +316,9 @@ class HubSession :
 		 */
 		uint16_t privateEndpointPort() const;
 
+		/** The isolation key of a connection to 'user' in Tor mode; see network/tor.h. */
+		std::string peerStream(const QuickDC::User* user) const;
+
 		/** Where peers are told to reach this client over IPv4. */
 		QuickDC::PeerEndpoint ownEndpoint() const;
 

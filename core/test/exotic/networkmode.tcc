@@ -151,6 +151,18 @@ EXO_TEST(networkmode_passive_asks_for_nothing,
 	return 1;
 });
 
+/* Tor mode tells peers what passive does; what it does besides is network/tor.h's. */
+EXO_TEST(networkmode_tor_asks_for_nothing,
+{
+	const NetworkModeKeys keys =
+		QuickDC::networkModeKeys(NetworkMode::Tor, true, true, "");
+
+	EXO_ASSERT(!keys.activeMode);
+	EXO_ASSERT(!keys.useUpnp);
+	EXO_ASSERT(!keys.forceActive);
+	return 1;
+});
+
 /* A mode named in the file survives the round trip; a typo does not become one. */
 EXO_TEST(networkmode_an_unreadable_mode_is_not_taken_for_automatic,
 {
@@ -160,6 +172,9 @@ EXO_TEST(networkmode_an_unreadable_mode_is_not_taken_for_automatic,
 		== NetworkMode::Advanced);
 	EXO_ASSERT(QuickDC::networkModeFrom("passive", NetworkMode::Automatic)
 		== NetworkMode::Passive);
+	EXO_ASSERT(QuickDC::networkModeFrom("tor", NetworkMode::Advanced)
+		== NetworkMode::Tor);
+	EXO_ASSERT(std::string(QuickDC::toString(NetworkMode::Tor)) == "tor");
 
 	/*
 	 * Anything else is a file somebody edited by hand. Reading a typo as automatic

@@ -116,7 +116,8 @@ QuickDC::NetworkMode networkMode(const std::string& word)
 	if (word == "automatic") return QuickDC::NetworkMode::Automatic;
 	if (word == "advanced") return QuickDC::NetworkMode::Advanced;
 	if (word == "passive") return QuickDC::NetworkMode::Passive;
-	throw ScriptError("'" + word + "' is not a mode; it is automatic, advanced or passive");
+	if (word == "tor") return QuickDC::NetworkMode::Tor;
+	throw ScriptError("'" + word + "' is not a mode; it is automatic, advanced, passive or tor");
 }
 
 /* What advanced leaves to the user, named; the other modes decide it. */
@@ -1340,7 +1341,7 @@ const std::vector<QuickDC::Cli::Verb>& QuickDC::Cli::verbs()
 		{"set",        "set <application|session> <group> <key> <value...>", parseSet},
 		{"unset",      "unset <application|session> <group> <key>",          parseUnset},
 		{"save",       "save [application|session]",                         parseSave},
-		{"mode",       "mode <automatic|advanced|passive> [upnp] [force-active]", parseMode},
+		{"mode",       "mode <automatic|advanced|passive|tor> [upnp] [force-active]", parseMode},
 		{"state",      "state",                                              parseState},
 		{"measure",    "measure",                                            parseBare<Cmd::MeasureReachability>},
 		{"update",     "update",                                             parseBare<Cmd::CheckForUpdate>},

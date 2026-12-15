@@ -18,6 +18,7 @@
 #include "config/settings.h"
 #include "network/dropcheck.h"
 #include "network/webproxy.h"
+#include "network/tor.h"
 #include "network/hublist.h"
 #include "api/hub.h"
 #include "chat/archive.h"
@@ -782,6 +783,12 @@ bool QuickDC::Api::Service::haveReachabilityServer()
 	if (!core.config)
 	{
 		publish(Failed{Failed::Why::NoConfiguration, std::string()});
+		return false;
+	}
+
+	if (torMode(*core.config))
+	{
+		publish(Failed{Failed::Why::TorMode, std::string()});
 		return false;
 	}
 

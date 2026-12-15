@@ -7,6 +7,7 @@
 
 #include "config/preferences.h"
 #include "config/settings.h"
+#include "network/tor.h"
 
 std::optional<Samurai::IO::Net::ProxySettings> QuickDC::parseWebProxy(const std::string& text)
 {
@@ -26,5 +27,6 @@ std::optional<Samurai::IO::Net::ProxySettings> QuickDC::parseWebProxy(const std:
 
 std::optional<Samurai::IO::Net::ProxySettings> QuickDC::webProxy(const Preferences& config)
 {
+	if (torMode(config)) return torRoute(config, "web");
 	return parseWebProxy(Settings::read(config, Settings::WebProxy));
 }

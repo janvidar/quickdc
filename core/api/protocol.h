@@ -1339,7 +1339,9 @@ struct ReachabilityCheckFailed {
 		/** No reachability server is configured, so nobody can be asked. */
 		NoServer,
 		/** A run was made and did not complete; see 'reason'. */
-		CheckFailed
+		CheckFailed,
+		/** Tor mode: a check would measure this host rather than Tor, and tell the server where it is. */
+		TorMode
 	};
 
 	Why why = Why::CheckFailed;

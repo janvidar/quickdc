@@ -473,6 +473,9 @@ class Hub
 		 */
 		void refreshIdentity();
 
+		/** Connect again where a session is open or opening, so that it goes the way the mode now says; see network/tor.h. */
+		void reroute();
+
 		/**
 		 * @param richText the text is markdown, and the message should carry the RT
 		 *        flag saying so. ADC only; NMDC has nowhere to put it.

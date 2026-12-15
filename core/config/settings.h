@@ -117,6 +117,8 @@ inline constexpr Flag   UseUpnp                 {"Network", "UseUPnP", false};
 /** For web requests only; see network/webproxy.h. */
 inline constexpr Text   WebProxy                {"Network", "Web proxy", ""};
 inline constexpr Text   ReachabilityServer      {"Network", "Reachability server", ""};
+/** Tor's SOCKS port, host:port, for Tor mode; see network/tor.h. */
+inline constexpr Text   TorProxy                {"Network", "Tor proxy", "127.0.0.1:9050"};
 /** How much of getting connected is worked out; see api/networkmode.h. Absent until settled. */
 inline constexpr Text   ConnectionMode          {"Network", "Mode", ""};
 inline constexpr Number Slots                   {"Network", "Slots", 3};

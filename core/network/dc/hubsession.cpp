@@ -46,6 +46,7 @@
 #include "network/filesource.h"
 #include "network/user.h"
 #include "config/settings.h"
+#include "network/tor.h"
 #include <samurai/timer.h>
 #include <samurai/io/net/socket.h>
 #include <samurai/io/net/datagram.h>
@@ -389,6 +390,12 @@ void DC::HubSession::onActiveConnect(const char* address, uint16_t port, const c
 		if (user) expectPeer(user);
 
 		auto socket = Samurai::IO::Net::Socket::create(getCore().loop(), nullptr, address, port);
+		if (!socket || !QuickDC::routeOutbound(*getCore().config, *socket,
+			std::string("peer ") + (hub->getUrl() ? hub->getUrl() : "") + " " + (user ? user : "")))
+		{
+			QERR(QUICKDC_TOR_UNUSABLE "; not connecting to %s:%d", address, port);
+			return;
+		}
 		DC::ClientSession* connection = new DC::ClientSession(getCore(), socket, this);
 		socket->setEventHandler(connection);
 		socket->connect();
@@ -786,6 +793,14 @@ QuickDC::UserManager* DC::HubSession::getUserManager()
 void DC::HubSession::connect()
 {
 	reconnect_time = 60;
+
+	if (!QuickDC::routeOutbound(*getCore().config, *socket, std::string("hub ") + (hub->getUrl() ? hub->getUrl() : "")))
+	{
+		QERR(QUICKDC_TOR_UNUSABLE "; not connecting");
+		listener->EventSystemError(QUICKDC_TOR_UNUSABLE "; not connecting");
+		return;
+	}
+
 	proxy->connect();
 }
 

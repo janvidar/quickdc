@@ -63,6 +63,12 @@ void QuickDC::DCServer::listen(const Endpoint& endpoint)
 			continue;
 		}
 
+		if (!at.udp)
+		{
+			port = trying;
+			break;
+		}
+
 		dgram = Samurai::IO::Net::DatagramSocket::create(core.loop(), this,
 			Samurai::IO::Net::InetSocketAddress(localAddr, trying));
 		if (dgram->listen())
@@ -90,7 +96,7 @@ void QuickDC::DCServer::listen(const Endpoint& endpoint)
 		QDBG("Port %d is taken; listening on %d", static_cast<int>(at.port), static_cast<int>(port));
 
 	/* Windows reserves port ranges for UDP apart from TCP's, so the ones above may all be taken; then the system picks. */
-	for (int step = 1; !dgram && step <= QUICKDC_PORT_FALLBACK_STEPS + 1; step++)
+	for (int step = 1; at.udp && !dgram && step <= QUICKDC_PORT_FALLBACK_STEPS + 1; step++)
 	{
 		const uint16_t trying = step <= QUICKDC_PORT_FALLBACK_STEPS && port + step <= 65535 ? static_cast<uint16_t>(port + step) : 0;
 		dgram = Samurai::IO::Net::DatagramSocket::create(core.loop(), this,
@@ -98,7 +104,9 @@ void QuickDC::DCServer::listen(const Endpoint& endpoint)
 		if (!dgram->listen()) dgram.reset();
 	}
 
-	if (!dgram)
+	if (!at.udp)
+		QDBG("No UDP: searches are answered through the hub");
+	else if (!dgram)
 		QERR("No port was free for UDP; searches are answered through the hub");
 	else if (dgram->getLocalPort() != port)
 		QDBG("UDP port %d is taken; search results arrive on %d", static_cast<int>(port), static_cast<int>(dgram->getLocalPort()));
@@ -125,6 +133,7 @@ void QuickDC::DCServer::listen(const Endpoint& endpoint)
 	const uint16_t udp = dgram ? dgram->getLocalPort() : port;
 	for (const uint16_t trying : {udp, static_cast<uint16_t>(0)})
 	{
+		if (!at.udp) break;
 		if (trying != udp && at.pairUdp) break;
 		dgram6 = Samurai::IO::Net::DatagramSocket::create(core.loop(), this,
 			Samurai::IO::Net::InetSocketAddress(localAddr6, trying));

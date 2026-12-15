@@ -633,6 +633,14 @@ void QuickDC::Hub::refreshIdentity()
 		Settings::readForHub(*core.session, group, *core.config, Settings::Email));
 }
 
+void QuickDC::Hub::reroute()
+{
+	if (!session || requestedDisconnect) return;
+
+	QDBG("Reconnecting to '%s' by the new route", canonicalUrl);
+	connect();
+}
+
 bool QuickDC::Hub::hasSourceUser(const char* cid) const
 {
 	if (!session || !session->isLoggedIn()) return false;

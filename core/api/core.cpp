@@ -27,6 +27,8 @@
 #include "config/migrations.h"
 #include "config/settings.h"
 #include "network/connectionmanager.h"
+#include "network/adc/client/adcclientsession.h"
+#include "network/dc/clientsession.h"
 #include "network/downloadqueue.h"
 #include "network/hubmanager.h"
 #include "network/dropcheck.h"
@@ -514,6 +516,15 @@ NetworkPlan planFrom(const QuickDC::Preferences& config)
 	/* Ports set by hand are forwarded by hand, one number for both; automatic mode forwards each itself. */
 	plan.endpoint.pairUdp = plan.mode != QuickDC::NetworkMode::Automatic;
 	plan.address = QuickDC::Settings::read(config, QuickDC::Settings::Address);
+
+	/* For the onion service of a later phase, which forwards to the loopback; see network/tor.h. */
+	if (plan.mode == QuickDC::NetworkMode::Tor)
+	{
+		plan.endpoint.bind = "127.0.0.1";
+		plan.endpoint.bind6.clear();
+		plan.endpoint.udp = false;
+		plan.address.clear();
+	}
 	return plan;
 }
 
@@ -584,6 +595,7 @@ class QuickDC::Core::Automation : public AutomationState, private PreferencesLis
 		}
 
 		void measure(const NetworkPlan& plan);
+		void reroute();
 
 		Subscription watched;
 		Subscription watchedSession;
@@ -634,6 +646,22 @@ void QuickDC::Core::Automation::measure(const NetworkPlan& plan)
 	else startAddressLookup(*core, false);
 }
 
+/*
+ * Into Tor mode or out of it, what is connected went the other way: hubs connect
+ * again by the new route, and peers are let go, to be dialled again when asked.
+ */
+void QuickDC::Core::Automation::reroute()
+{
+	if (core->hubs) core->hubs->reroute();
+	if (!core->connections) return;
+
+	std::vector<Connection*> peers;
+	for (Connection* at = core->connections->first(); at; at = core->connections->next())
+		if (dynamic_cast<ADC::ClientSession*>(at) || dynamic_cast<DC::ClientSession*>(at))
+			peers.push_back(at);
+	for (Connection* peer : peers) core->connections->remove(peer);
+}
+
 void QuickDC::Core::Automation::reconcile()
 {
 	if (!networkChanged && !identityChanged && !localHubChanged) return;
@@ -668,6 +696,8 @@ void QuickDC::Core::Automation::reconcile()
 			tellHubs = true;
 			measure(plan);
 		}
+
+		if ((plan.mode == NetworkMode::Tor) != (applied.mode == NetworkMode::Tor)) reroute();
 
 		applied = plan;
 	}

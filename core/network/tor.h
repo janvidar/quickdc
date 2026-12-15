@@ -1,0 +1,64 @@
+/*
+ * Copyright (C) 2026 Jan Vidar Krey, janvidar@extatic.org
+ * See the file "COPYING" for licensing details.
+ */
+
+#ifndef HAVE_QUICKDC_TOR_H
+#define HAVE_QUICKDC_TOR_H
+
+#include <samurai/io/net/proxy.h>
+
+#include <optional>
+#include <string>
+
+namespace Samurai { namespace IO { namespace Net { class Socket; } } }
+
+/** What a connection that may not go out says of itself. */
+#define QUICKDC_TOR_UNUSABLE "Tor mode is on and the Tor proxy in the settings is not a host:port"
+
+namespace QuickDC {
+
+class Preferences;
+
+/**
+ * Tor mode: every connection this client makes goes through Tor's SOCKS port,
+ * and one that cannot is not made. See docs/tor.md.
+ *
+ * What goes through it: hubs, peers, the local hub's check of a claimed address,
+ * and web requests (network/webproxy.h). What is not done at all, because it
+ * cannot go through a SOCKS port: UDP, the gateway, and the reachability check,
+ * which would measure this host rather than Tor. The peer port listens on the
+ * loopback alone, for the onion service of a later phase.
+ *
+ * Each connection names a stream, and Tor keeps distinct streams on distinct
+ * circuits (IsolateSOCKSAuth, on by default), so that no exit sees two hubs or a
+ * hub and its peers together.
+ */
+bool torMode(const Preferences& config);
+
+/**
+ * Tor's SOCKS port as [Network] "Tor proxy" holds it: host:port, or the same
+ * after socks5:// or socks5h://. Nothing where the text is not one.
+ */
+std::optional<Samurai::IO::Net::ProxySettings> parseTorProxy(const std::string& text);
+
+/**
+ * The proxy for a connection out in Tor mode, with 'stream' as its isolation
+ * key; nothing where the setting is not usable, and the connection must then not
+ * be made. Asked outside Tor mode, the same: it is only for Tor mode.
+ */
+std::optional<Samurai::IO::Net::ProxySettings> torRoute(const Preferences& config,
+                                                        const std::string& stream);
+
+/**
+ * Set 'socket' to go the way the mode says, before its connect(): through Tor in
+ * Tor mode, and as it was otherwise.
+ *
+ * @return false where it must not connect at all.
+ */
+bool routeOutbound(const Preferences& config, Samurai::IO::Net::Socket& socket,
+                   const std::string& stream);
+
+}
+
+#endif // HAVE_QUICKDC_TOR_H

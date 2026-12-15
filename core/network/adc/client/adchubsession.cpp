@@ -39,6 +39,7 @@
 #include "network/transfermanager.h"
 #include "network/user.h"
 #include "config/settings.h"
+#include "network/tor.h"
 #include <optional>
 #ifdef _WIN32
 #include <ws2tcpip.h>
@@ -178,6 +179,9 @@ static bool reachableByDatagram(QuickDC::Core& core, QuickDC::Preferences* confi
  */
 std::string ADC::HubSession::announcedAddress(const QuickDC::PeerEndpoint& endpoint) const
 {
+	/* Neither what was seen nor what was set: either may be this host's own. */
+	if (QuickDC::torMode(*getCore().config)) return "0.0.0.0";
+
 	if (endpoint.active && !endpoint.address.empty()) return endpoint.address;
 
 	if (!observedAddress.empty()) return observedAddress;
@@ -651,6 +655,13 @@ void ADC::HubSession::connect()
 		return;
 	}
 
+	if (!QuickDC::routeOutbound(*getCore().config, *socket, std::string("hub ") + (hub->getUrl() ? hub->getUrl() : "")))
+	{
+		QERR(QUICKDC_TOR_UNUSABLE "; not connecting");
+		listener->EventSystemError(QUICKDC_TOR_UNUSABLE "; not connecting");
+		return;
+	}
+
 	/*
 	 * Shareable from the start, because NAT traversal dials a peer from this
 	 * connection's own port (see dialFromHubPort()), and a port can only be bound a
@@ -775,7 +786,9 @@ void ADC::HubSession::EventSearchReply(QuickDC::Share::SearchReply* reply)
 		? getCore().transfers->freeUploadSlots(QuickDC::Settings::read(*getCore().config, QuickDC::Settings::Slots))
 		: std::nullopt;
 
-	const bool udp4 = *user->getAddressIPv4() && user->getPortIPv4();
+	/* Without a UDP socket of our own - Tor mode, or none was free - the answer goes through the hub. */
+	const bool udp4 = *user->getAddressIPv4() && user->getPortIPv4()
+		&& getCore().server && getCore().server->listeningUdp(false);
 	const bool udp6 = !udp4 && *user->getAddressIPv6() && user->getPortIPv6()
 		&& getCore().server && getCore().server->listeningUdp(true);
 
@@ -2410,6 +2423,11 @@ void ADC::HubSession::onActiveConnect(const char* from, const char* proto, uint1
 	}
 
 	auto csock = Samurai::IO::Net::Socket::create(getCore().loop(), nullptr, ip, port);
+	if (!csock || !QuickDC::routeOutbound(*getCore().config, *csock, peerStream(user)))
+	{
+		QERR(QUICKDC_TOR_UNUSABLE "; not connecting to '%s'", user->getNick());
+		return;
+	}
 	ADC::ClientSession* connection = new ADC::ClientSession(getCore(), csock, this, token, from, peerSecure, peerKeyprint);
 	csock->setEventHandler(connection);
 	csock->connect();
@@ -2425,6 +2443,14 @@ void ADC::HubSession::onActiveConnect(const char* from, const char* proto, uint1
 bool ADC::HubSession::canTraverse() const
 {
 	return privateEndpointPort() != 0;
+}
+
+
+/* Tor keeps each on circuits of its own: a peer's exit learns nothing of the hub's, or of another peer's. */
+std::string ADC::HubSession::peerStream(const QuickDC::User* user) const
+{
+	return std::string("peer ") + (hub->getUrl() ? hub->getUrl() : "") + " "
+		+ (user && user->getID() ? user->getID() : "");
 }
 
 
@@ -2549,7 +2575,7 @@ std::string ADC::HubSession::addressToDial(const QuickDC::User* user) const
 bool ADC::HubSession::dialFromHubPort(const QuickDC::User* user, const char* proto,
                                      uint16_t port, const char* token, ADC::PeerDial dial)
 {
-	const uint16_t mine = privateEndpointPort();
+	const uint16_t mine = QuickDC::torMode(*getCore().config) ? 0 : privateEndpointPort();
 	if (!mine)
 	{
 		QERR("No local port to traverse from; not dialling '%s'", user->getNick());
@@ -2869,7 +2895,8 @@ void ADC::HubSession::sendPartialStatus(QuickDC::Share::SearchRequest* request)
 
 	const QuickDC::User* user = request->getUser();
 
-	if (user && user->getAddressIPv4() && user->getPortIPv4() && core->server)
+	if (user && user->getAddressIPv4() && *user->getAddressIPv4() && user->getPortIPv4()
+	    && core->server && core->server->listeningUdp(false))
 	{
 		ADC::Command cmd(FOURCC('U','P','S','R'), getCore().identity->getCID());
 		cmd.addArgument("HI", hubIpPort.c_str());

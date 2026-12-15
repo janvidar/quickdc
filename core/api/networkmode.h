@@ -45,7 +45,18 @@ enum class NetworkMode
 	Advanced,
 
 	/** Nothing is forwarded and nothing connects in. */
-	Passive
+	Passive,
+
+	/**
+	 * Every connection out goes through Tor, and nothing comes in.
+	 *
+	 * Passive in what peers are told, and stricter in what is done: no UDP, no
+	 * gateway, no reachability server, no address set by hand, and the peer port
+	 * on the loopback alone. Where Tor's SOCKS port is not a usable address,
+	 * nothing connects at all rather than going around it. See docs/tor.md and
+	 * network/tor.h.
+	 */
+	Tor
 };
 
 /** The spelling stored in [Network] Mode. */
@@ -72,7 +83,7 @@ const char* defaultReachabilityServer();
  *
  * 'storedUseUpnp', 'storedForceActive' and 'storedServer' are what the file holds
  * now. Advanced answers with them, because advanced means the plumbing is as
- * somebody left it. The other two answer with what the mode requires, except that
+ * somebody left it. The others answer with what the mode requires, except that
  * an empty stored server becomes the default rather than staying empty: a mode that
  * shows a verdict needs somebody to ask.
  */
@@ -134,7 +145,7 @@ NetworkModeKeys networkModeKeysInForce(const Preferences& config);
 void setNetworkMode(Preferences& config, NetworkMode mode);
 
 /**
- * The same, with the choices advanced leaves to the user; the other two modes
+ * The same, with the choices advanced leaves to the user; the other modes
  * decide them and ignore these.
  */
 void setNetworkMode(Preferences& config, NetworkMode mode, bool useUpnp, bool forceActive);

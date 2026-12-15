@@ -43,6 +43,8 @@ class DCServer : public Samurai::IO::Net::ServerSocketEventHandler, public Samur
 			 * where it is not, since peers are told the UDP port apart.
 			 */
 			bool pairUdp = true;
+			/** No UDP at all, for Tor mode: nothing can arrive there, and nothing is to leave by it. */
+			bool udp = true;
 
 			bool operator==(const Endpoint&) const = default;
 		};

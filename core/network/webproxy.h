@@ -31,7 +31,7 @@ class Preferences;
  */
 std::optional<Samurai::IO::Net::ProxySettings> parseWebProxy(const std::string& text);
 
-/** The same of [Network] "Web proxy", read afresh so that a change takes effect. */
+/** The same of [Network] "Web proxy", read afresh so that a change takes effect; in Tor mode, Tor's SOCKS port instead. */
 std::optional<Samurai::IO::Net::ProxySettings> webProxy(const Preferences& config);
 
 }

@@ -90,6 +90,7 @@ namespace LocalHub {
 			virtual ~Hub();
 
 			Samurai::EventLoop& loop() { return eventLoop; }
+			const QuickDC::Preferences& configuration() const { return config; }
 
 			/** The reachability checks this hub has made; see ClaimCheck. */
 			ClaimChecks& claims() { return claimChecks; }

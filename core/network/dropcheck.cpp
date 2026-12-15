@@ -11,6 +11,7 @@
 #include "api/server.h"
 #include "network/portforward.h"
 #include "config/settings.h"
+#include "network/tor.h"
 
 #include <drop/responder.h>
 #include <drop/stun.h>
@@ -441,6 +442,9 @@ namespace {
 std::string dropServerFor(QuickDC::Core* core, bool ipv6)
 {
 	if (!core->config) return std::string();
+
+	/* It would measure this host, not Tor, and tell a third party where the host is. */
+	if (QuickDC::torMode(*core->config)) return std::string();
 
 	const std::string server = QuickDC::Settings::read(*core->config, QuickDC::Settings::ReachabilityServer);
 	if (server.empty()) return std::string();
