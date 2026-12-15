@@ -41,9 +41,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
 
-    steps:
+    steps: &build-steps
       - uses: actions/checkout@v7
         with:
           path: quickdc
@@ -114,9 +114,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
 
-    steps:
+    steps: &sanitizer-steps
       - uses: actions/checkout@v7
         with:
           path: quickdc
@@ -169,6 +169,38 @@ jobs:
           ASAN_OPTIONS: detect_leaks=0
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
         run: ctest --test-dir build-asan --output-on-failure
+
+  # ---------------------------------------------------------------------------
+  # The same two on macOS, as jobs of their own so that each has a fallback.
+  #
+  # GitHub's Apple silicon machines run short at times, and a job none of them
+  # takes within fifteen minutes is cancelled as "not acquired" - which says
+  # nothing about the code. When that happens the same steps run on an Intel Mac,
+  # slower but there, so a run still says whether macOS builds and passes.
+  # ---------------------------------------------------------------------------
+  build_macos:
+    name: build (macos-15)
+    runs-on: macos-15
+    steps: *build-steps
+
+  build_macos_intel:
+    name: build (macos-15-intel)
+    needs: build_macos
+    if: ${{ !cancelled() && needs.build_macos.result == 'cancelled' }}
+    runs-on: macos-15-intel
+    steps: *build-steps
+
+  sanitizers_macos:
+    name: sanitizers (macos-15)
+    runs-on: macos-15
+    steps: *sanitizer-steps
+
+  sanitizers_macos_intel:
+    name: sanitizers (macos-15-intel)
+    needs: sanitizers_macos
+    if: ${{ !cancelled() && needs.sanitizers_macos.result == 'cancelled' }}
+    runs-on: macos-15-intel
+    steps: *sanitizer-steps
 
   # ---------------------------------------------------------------------------
   # The tracing build is a different set of code, not a different flag: it is

@@ -2099,6 +2099,13 @@ class ActiveCore
 			at.bind = "127.0.0.1";
 			server = new QuickDC::DCServer(*core, at);
 			core->server = server;
+
+			/* A port taken between the probe and the bind moves the server up to the next free one. */
+			if (server->boundPort() && server->boundPort() != bound)
+			{
+				bound = server->boundPort();
+				config->setNumber("Port", bound);
+			}
 		}
 
 		uint16_t port() const { return bound; }
@@ -2692,7 +2699,10 @@ EXO_TEST(hubsession_an_active_client_asks_the_peer_to_connect_to_it,
 	std::string line;
 	EXO_ASSERT(s.hub.nextRequest(line));
 
-	/* A CTM, not an RCM: we can be connected to. */
+	/* A CTM, not an RCM: we can be connected to. Seen to fail once on Windows only, so say what came. */
+	if (line.compare(0, 5, "DCTM ") != 0)
+		printf("expected a CTM, the hub got: %s (listening=%d, bound=%u)\n", line.c_str(),
+			core->server && core->server->listening(false) ? 1 : 0, core->server ? core->server->boundPort() : 0);
 	EXO_ASSERT(line.compare(0, 5, "DCTM ") == 0);
 	EXO_ASSERT(line.find("job1") != std::string::npos);
 
