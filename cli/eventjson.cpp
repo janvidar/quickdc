@@ -604,6 +604,7 @@ Value hubListSource(const Api::HubListSource& s)
 		{"hubs", s.hubs},
 		{"cached", s.cached},
 		{"fetching", s.fetching},
+		{"waiting", s.waiting},
 		{"error", s.error},
 	};
 }

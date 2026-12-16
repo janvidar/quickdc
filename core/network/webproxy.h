@@ -43,6 +43,9 @@ const char* webProxyUnusable(const Preferences& config);
  */
 bool webWaits(const Preferences& config);
 
+/** What web requests wait for, in a few words to show; empty where they do not. */
+std::string webWaitReason(const Preferences& config);
+
 }
 
 #endif // HAVE_QUICKDC_WEBPROXY_H

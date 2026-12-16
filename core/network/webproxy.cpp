@@ -36,6 +36,11 @@ const char* QuickDC::webProxyUnusable(const Preferences& config)
 	return torMode(config) ? torUnusable(config) : QUICKDC_WEBPROXY_UNUSABLE;
 }
 
+std::string QuickDC::webWaitReason(const Preferences& config)
+{
+	return webWaits(config) ? "Tor is not connected yet" : std::string();
+}
+
 bool QuickDC::webWaits(const Preferences& config)
 {
 	return torMode(config) && Settings::read(config, Settings::BuiltInTor) && !torRoute(config, "web");

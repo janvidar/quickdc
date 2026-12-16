@@ -133,6 +133,8 @@ class HubDirectory {
 			uint64_t attempted = 0;
 			bool cached = false;
 			bool fetching = false;
+			/* Would be fetched but for webWaits(). */
+			bool waiting = false;
 			std::string error;
 			std::vector<HubListEntry> hubs;
 		};

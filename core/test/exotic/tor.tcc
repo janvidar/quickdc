@@ -232,11 +232,12 @@ EXO_TEST(tor_a_hub_list_waits_for_our_own_tor,
 
 	directory.resume(1769000000);
 	directory.refresh(true, 1769000000);
-	const bool waited = !directory.sources()[0].fetching && directory.sources()[0].error.empty();
+	const bool waited = !directory.sources()[0].fetching && directory.sources()[0].error.empty()
+		&& directory.sources()[0].waiting == "Tor is not connected yet";
 
 	QuickDC::setBuiltInTorSocks(config, tor.address());
 	directory.resume(1769000000);
-	const bool fetching = directory.sources()[0].fetching;
+	const bool fetching = directory.sources()[0].fetching && directory.sources()[0].waiting.empty();
 	const bool asked = pump(loop, [&] { return tor.to("hublist.example.invalid") != nullptr; });
 	QuickDC::setBuiltInTorSocks(config, "");
 

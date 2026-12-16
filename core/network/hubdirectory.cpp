@@ -13,6 +13,7 @@
 #include <samurai/io/net/url.h>
 
 #include <algorithm>
+#include <utility>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -695,9 +696,11 @@ std::vector<QuickDC::Api::HubListSource> QuickDC::HubDirectory::sources() const
 {
 	std::vector<Api::HubListSource> told;
 	told.reserve(list.size());
+	const std::string why = webWaitReason(config);
 	for (const Source& source : list)
 		told.push_back(Api::HubListSource{source.url, source.fetched, source.hubs.size(),
-		                                  source.cached, source.fetching, source.error});
+		                                  source.cached, source.fetching, source.error,
+		                                  source.waiting ? why : std::string()});
 	return told;
 }
 
@@ -726,6 +729,10 @@ void QuickDC::HubDirectory::refresh(bool force, uint64_t now)
 	{
 		held = true;
 		heldForce = heldForce || force;
+		bool newly = false;
+		for (Source& source : list)
+			if (!source.waiting && !source.fetching && (force || due(source, now))) newly = source.waiting = true;
+		if (newly) sourcesChanged();
 		return;
 	}
 
@@ -744,7 +751,10 @@ void QuickDC::HubDirectory::resume(uint64_t now)
 	if (!held) return;
 	const bool force = heldForce;
 	held = heldForce = false;
+	bool waited = false;
+	for (Source& source : list) waited = std::exchange(source.waiting, false) || waited;
 	refresh(force, now);
+	if (waited) sourcesChanged();
 }
 
 bool QuickDC::HubDirectory::add(const std::string& given, uint64_t now)
@@ -767,7 +777,7 @@ bool QuickDC::HubDirectory::add(const std::string& given, uint64_t now)
 	Source& added = list.back();
 	if (due(added, now))
 	{
-		if (webWaits(config)) held = true;
+		if (webWaits(config)) held = added.waiting = true;
 		else fetch(added, now);
 	}
 	sourcesChanged();

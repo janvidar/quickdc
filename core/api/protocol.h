@@ -110,6 +110,8 @@ struct HubListSource {
 	bool fetching = false;
 	/** Why the last attempt failed, fit to show; empty where it did not. */
 	std::string error;
+	/** Why it is not being fetched though it would be, fit to show; empty where it is not held back. */
+	std::string waiting;
 };
 
 /** One hub of the merged directory, and which sources named it, as indices into its 'sources'. */
