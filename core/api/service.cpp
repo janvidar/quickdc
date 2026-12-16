@@ -1270,6 +1270,7 @@ QuickDC::Api::Events::CoreStatus QuickDC::Api::Service::listening() const
 		status.torProgress = core.tor->progress();
 		status.torSummary = core.tor->summary();
 		status.torProblem = core.tor->problem();
+		status.torSocks = core.tor->socks();
 	}
 	return status;
 }
@@ -1283,7 +1284,7 @@ void QuickDC::Api::Service::checkStatus()
 			&& a.onion == b.onion && a.onionPort == b.onionPort && a.onionProblem == b.onionProblem
 			&& a.hubOnion == b.hubOnion && a.hubOnionPort == b.hubOnionPort && a.hubOnionProblem == b.hubOnionProblem
 			&& a.tor == b.tor && a.torProgress == b.torProgress && a.torSummary == b.torSummary
-			&& a.torProblem == b.torProblem;
+			&& a.torProblem == b.torProblem && a.torSocks == b.torSocks;
 	};
 
 	reconcileLocalJoin();

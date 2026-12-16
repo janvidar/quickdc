@@ -1281,6 +1281,8 @@ struct CoreStatus {
 	int torProgress = 0;
 	std::string torSummary;
 	std::string torProblem;
+	/** host:port where it takes SOCKS connections once "ready"; empty before. */
+	std::string torSocks;
 };
 
 struct ConnectionsSnapshot {

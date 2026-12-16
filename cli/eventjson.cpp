@@ -1019,7 +1019,7 @@ struct Fields {
 			{"tcp", e.tcp}, {"tcp6", e.tcp6}, {"udp", e.udp}, {"udp6", e.udp6}, {"localHub", e.localHub},
 			{"onion", e.onion}, {"onionPort", e.onionPort}, {"onionProblem", e.onionProblem},
 			{"hubOnion", e.hubOnion}, {"hubOnionPort", e.hubOnionPort}, {"hubOnionProblem", e.hubOnionProblem},
-			{"tor", e.tor}, {"torProgress", e.torProgress}, {"torSummary", e.torSummary}, {"torProblem", e.torProblem}}};
+			{"tor", e.tor}, {"torProgress", e.torProgress}, {"torSummary", e.torSummary}, {"torProblem", e.torProblem}, {"torSocks", e.torSocks}}};
 	}
 
 	Out operator()(const Ev::ConnectionsSnapshot& e) const
