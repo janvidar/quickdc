@@ -453,9 +453,9 @@ class QuickDC::Api::Service::HubSession final : public QuickDC::Hub, public Quic
 			owner.publish(Events::HubSystemError{handle, text(msg)});
 		}
 
-		void EventCertificateChanged(const char* keyprint) override
+		void EventCertificateChanged(const char* keyprint, bool address) override
 		{
-			owner.publish(Events::HubCertificateChanged{handle, text(keyprint)});
+			owner.publish(Events::HubCertificateChanged{handle, text(keyprint), address});
 		}
 
 		/* Hub's own timer is the reconnect; this one is the hub saying nothing once connected. */

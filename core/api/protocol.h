@@ -455,7 +455,7 @@ struct CloseHub { HubHandle hub = 0; };
 struct ConnectHub { HubHandle hub = 0; };
 struct DisconnectHub { HubHandle hub = 0; };
 
-/** Remember 'keyprint' as the hub's certificate, from HubCertificateChanged, and connect. */
+/** Remember 'keyprint' as the hub's certificate, from HubCertificateChanged, over the address's too, and connect. */
 struct TrustHubCertificate {
 	HubHandle hub = 0;
 	std::string keyprint;
@@ -969,12 +969,15 @@ struct HubSystemError { HubHandle hub = 0; std::string message; };
 
 /**
  * The hub's certificate is not the one remembered from the last session with it,
- * and it is not tried again: a new certificate, or someone in the middle, which
- * only the user can tell apart. TrustHubCertificate with this keyprint says it is
- * the hub's. Not for a keyprint given in the hub's address, which is the user's
- * own to change.
+ * or, where 'address', not the one the hub's address names, and it is not tried
+ * again: a new certificate, or someone in the middle, which only the user can tell
+ * apart. TrustHubCertificate with this keyprint says it is the hub's.
  */
-struct HubCertificateChanged { HubHandle hub = 0; std::string keyprint; };
+struct HubCertificateChanged {
+	HubHandle hub = 0;
+	std::string keyprint;
+	bool address = false;
+};
 
 /** The host has settled on another network; reachability is measured again where it can be. */
 struct NetworkChanged { };

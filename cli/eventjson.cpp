@@ -850,7 +850,7 @@ struct Fields {
 
 	Out operator()(const Ev::HubCertificateChanged& e) const
 	{
-		return {"HubCertificateChanged", {{"hub", hub(e.hub)}, {"keyprint", e.keyprint}}};
+		return {"HubCertificateChanged", {{"hub", hub(e.hub)}, {"keyprint", e.keyprint}, {"address", e.address}}};
 	}
 
 	Out operator()(const Ev::HubAuthenticate& e) const

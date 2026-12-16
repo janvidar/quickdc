@@ -451,6 +451,18 @@ bool ADC::HubSession::verifyKeyprint()
 		return false;
 	}
 
+	/*
+	 * A keyprint from the address is out of band, but an address is copied from
+	 * hub lists and favourites long after the hub has moved on. A certificate the
+	 * user has since said is the hub's stands in for it; that one alone.
+	 */
+	if (expectedKeyprint && presented && !QuickDC::Keyprint::equals(trusted.c_str(), actual.c_str())
+	    && QuickDC::Keyprint::equals(session->peekString(keyprintGroup(), "Trusted keyprint", "").c_str(), actual.c_str()))
+	{
+		trusted = actual;
+		source = "the user, over the hub address";
+	}
+
 	if (source && !QuickDC::Keyprint::equals(trusted.c_str(), actual.c_str()))
 	{
 		/*
@@ -459,17 +471,14 @@ bool ADC::HubSession::verifyKeyprint()
 		 * the user to accept or not, and accepting pins that one alone.
 		 */
 		QERR("The hub's certificate does not match the keyprint from %s", source);
-		if (expectedKeyprint)
-		{
-			reportKeyprintFailure("The hub's certificate does not match the keyprint in its address. "
-				"If the hub did not change its certificate, this is a man-in-the-middle attack.");
-			return false;
-		}
 
 		/* Only the user can tell a new certificate from an attack, and is asked to with exactly this one. */
-		listener->EventCertificateChanged(actual.c_str());
-		reportKeyprintFailure("The hub's certificate has changed since the last connection. "
-			"If the hub did not change its certificate, this is a man-in-the-middle attack.");
+		listener->EventCertificateChanged(actual.c_str(), expectedKeyprint.has_value());
+		reportKeyprintFailure(expectedKeyprint
+			? "The hub's certificate does not match the keyprint in its address. "
+			  "If the hub did not change its certificate, this is a man-in-the-middle attack."
+			: "The hub's certificate has changed since the last connection. "
+			  "If the hub did not change its certificate, this is a man-in-the-middle attack.");
 		return false;
 	}
 
@@ -478,6 +487,11 @@ bool ADC::HubSession::verifyKeyprint()
 		QDBG("The hub's certificate matches the keyprint from %s", source);
 		keyprintVerified = true;
 	}
+
+	/* The address is right again, and what stood in for it is not wanted. */
+	if (expectedKeyprint && source && QuickDC::Keyprint::equals(trusted.c_str(), expectedKeyprint->c_str())
+	    && session->haveSetting(keyprintGroup(), "Trusted keyprint"))
+		session->remove(keyprintGroup(), "Trusted keyprint");
 
 	/*
 	 * Either it matched or there was nothing to match it against. Keep it

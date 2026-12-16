@@ -662,6 +662,7 @@ bool QuickDC::Hub::trustCertificate(const char* keyprint)
 
 	core.session->setGroup(getUrl());
 	core.session->setString("Keyprint", keyprint);
+	core.session->setString("Trusted keyprint", keyprint);
 	core.session->write();
 
 	QDBG("Trusting the new certificate of '%s'", canonicalUrl);

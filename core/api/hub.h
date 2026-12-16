@@ -348,12 +348,14 @@ class HubListener
 
 	/**
 	 * The hub's certificate is not the one remembered from the last session with
-	 * it, and the connection was dropped for good. Either the hub changed its
-	 * certificate or someone is in the middle; only the user can tell which, and
-	 * Hub::trustCertificate() is how they say it is the hub's.
+	 * it, or not the one its address names, and the connection was dropped for
+	 * good. Either the hub changed its certificate or someone is in the middle;
+	 * only the user can tell which, and Hub::trustCertificate() is how they say
+	 * it is the hub's.
 	 * @param keyprint the certificate it presented now
+	 * @param address  it was the address's keyprint it did not match
 	 */
-	virtual void EventCertificateChanged(const char* keyprint) { (void) keyprint; }
+	virtual void EventCertificateChanged(const char* keyprint, bool address) { (void) keyprint; (void) address; }
 
 	/**
 	 * The hub has sent this session to another hub.
@@ -487,8 +489,10 @@ class Hub
 
 		/**
 		 * Remember 'keyprint' as this hub's certificate in place of the one it
-		 * replaced, and connect. Exactly the one the user was shown, so that a
-		 * certificate presented after that is checked again rather than taken on.
+		 * replaced, and connect; it stands in for a keyprint in the address too,
+		 * until that one is right again. Exactly the one the user was shown, so
+		 * that a certificate presented after that is checked again rather than
+		 * taken on.
 		 * @return false for a keyprint that is not one
 		 */
 		bool trustCertificate(const char* keyprint);
