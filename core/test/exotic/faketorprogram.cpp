@@ -42,6 +42,7 @@
 #include <cstring>
 #include <fstream>
 #include <memory>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -598,7 +599,11 @@ class Session : public Samurai::IO::Net::SocketEventHandler, public Samurai::Tim
 				if (shared.drop) later = std::make_unique<Samurai::Timer>(loop, this, std::chrono::milliseconds(200), true);
 				return;
 			}
-			/* A key of its own for each service made, FAKETOR then FAKETOR2..., and an address that goes with it. */
+			/*
+			 * A key of its own for each service made, FAKETOR then FAKETOR2..., and an address that goes
+			 * with it. Sharing an exit, one per container, each has a PID namespace of its own and may well
+			 * have the same PID as another: a random part keeps two hosts' services apart.
+			 */
 			if (line.compare(0, 10, "ADD_ONION ") == 0)
 			{
 				std::string key;
@@ -606,8 +611,12 @@ class Session : public Samurai::IO::Net::SocketEventHandler, public Samurai::Tim
 				{
 					static int made = 0;
 					made++;
+					static const std::string host = [] {
+						std::random_device random;
+						return std::to_string(Samurai::OS::getProcessID()) + "r" + std::to_string(random()) + std::to_string(random());
+					}();
 					if (!shared.upstream.empty())
-						key = "FAKETOR" + std::to_string(Samurai::OS::getProcessID()) + "x" + std::to_string(made);
+						key = "FAKETOR" + host + "x" + std::to_string(made);
 					else key = made == 1 ? std::string("FAKETOR") : "FAKETOR" + std::to_string(made);
 				}
 				else
