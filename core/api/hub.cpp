@@ -31,6 +31,7 @@
 #include "network/adc/client/adchubsession.h"
 #include "network/connectionmanager.h"
 #include "network/hubmanager.h"
+#include "network/keyprint.h"
 #include "api/hub.h"
 #include "api/core.h"
 #include "config/settings.h"
@@ -653,6 +654,19 @@ void QuickDC::Hub::reroute()
 
 	QDBG("Reconnecting to '%s' by the new route", canonicalUrl);
 	connect();
+}
+
+bool QuickDC::Hub::trustCertificate(const char* keyprint)
+{
+	if (!core.session || !Keyprint::isValid(keyprint)) return false;
+
+	core.session->setGroup(getUrl());
+	core.session->setString("Keyprint", keyprint);
+	core.session->write();
+
+	QDBG("Trusting the new certificate of '%s'", canonicalUrl);
+	connect();
+	return true;
 }
 
 bool QuickDC::Hub::hasSourceUser(const char* cid) const

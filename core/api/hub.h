@@ -347,6 +347,15 @@ class HubListener
 	{ (void) code; (void) message; (void) board; (void) tth; }
 
 	/**
+	 * The hub's certificate is not the one remembered from the last session with
+	 * it, and the connection was dropped for good. Either the hub changed its
+	 * certificate or someone is in the middle; only the user can tell which, and
+	 * Hub::trustCertificate() is how they say it is the hub's.
+	 * @param keyprint the certificate it presented now
+	 */
+	virtual void EventCertificateChanged(const char* keyprint) { (void) keyprint; }
+
+	/**
 	 * The hub has sent this session to another hub.
 	 * @param address   what the hub said: ADC's address whole, NMDC's host
 	 * @param following the address now being connected to, empty where it is not
@@ -475,6 +484,14 @@ class Hub
 
 		/** Connect again where a session is open or opening, so that it goes the way the mode now says; see network/tor.h. */
 		void reroute();
+
+		/**
+		 * Remember 'keyprint' as this hub's certificate in place of the one it
+		 * replaced, and connect. Exactly the one the user was shown, so that a
+		 * certificate presented after that is checked again rather than taken on.
+		 * @return false for a keyprint that is not one
+		 */
+		bool trustCertificate(const char* keyprint);
 
 		/**
 		 * @param richText the text is markdown, and the message should carry the RT

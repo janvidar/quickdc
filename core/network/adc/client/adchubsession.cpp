@@ -454,14 +454,22 @@ bool ADC::HubSession::verifyKeyprint()
 	if (source && !QuickDC::Keyprint::equals(trusted.c_str(), actual.c_str()))
 	{
 		/*
-		 * The certificate we were actually given is deliberately not reported:
-		 * it is the mismatch that matters, and repeating an attacker's keyprint
-		 * back at the user only invites them to trust it.
+		 * The certificate we were actually given is not in the message: it is
+		 * the mismatch that matters. It goes to the listener on its own, for
+		 * the user to accept or not, and accepting pins that one alone.
 		 */
 		QERR("The hub's certificate does not match the keyprint from %s", source);
+		if (expectedKeyprint)
+		{
+			reportKeyprintFailure("The hub's certificate does not match the keyprint in its address. "
+				"If the hub did not change its certificate, this is a man-in-the-middle attack.");
+			return false;
+		}
+
+		/* Only the user can tell a new certificate from an attack, and is asked to with exactly this one. */
+		listener->EventCertificateChanged(actual.c_str());
 		reportKeyprintFailure("The hub's certificate has changed since the last connection. "
-			"If the hub did not change its certificate, this is a "
-			"man-in-the-middle attack. Remove the stored keyprint to accept the new one.");
+			"If the hub did not change its certificate, this is a man-in-the-middle attack.");
 		return false;
 	}
 

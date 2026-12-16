@@ -142,6 +142,7 @@ class Service : private DropCheckListener, private Share::AttachmentListener,
 		void run(const Commands::CloseHub& command);
 		void run(const Commands::ConnectHub& command);
 		void run(const Commands::DisconnectHub& command);
+		void run(const Commands::TrustHubCertificate& command);
 		void run(const Commands::SetHubPolicy& command);
 		void run(const Commands::SendChat& command);
 		void run(const Commands::SendPrivateChat& command);

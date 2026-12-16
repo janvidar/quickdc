@@ -249,6 +249,15 @@ Step parseConnect(const Line& line)
 	});
 }
 
+Step parseTrustCertificate(const Line& line)
+{
+	line.expect(2, 2);
+	const std::string keyprint = line.args[1];
+	return onHub(line, line.args[0], [keyprint](Session& session, Api::HubHandle hub) {
+		return Api::Command(Cmd::TrustHubCertificate{hub, session.expand(keyprint)});
+	});
+}
+
 Step parseDisconnect(const Line& line)
 {
 	line.expect(1, 1);
@@ -1367,6 +1376,7 @@ const std::vector<QuickDC::Cli::Verb>& QuickDC::Cli::verbs()
 		{"name-hub",   "name-hub <handle> as <name>",                        parseNameHub},
 		{"connect",    "connect <hub>",                                      parseConnect},
 		{"disconnect", "disconnect <hub>",                                   parseDisconnect},
+		{"trust-certificate", "trust-certificate <hub> <keyprint>",          parseTrustCertificate},
 		{"chat",       "chat <hub> <text...>",                               parseChat},
 		{"chat-md",    "chat-md <hub> <markdown...>",                        parseChatMarkdown},
 		{"pm",         "pm <hub> <nick|id> <text...>",                       parsePrivate},

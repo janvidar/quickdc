@@ -453,6 +453,11 @@ class QuickDC::Api::Service::HubSession final : public QuickDC::Hub, public Quic
 			owner.publish(Events::HubSystemError{handle, text(msg)});
 		}
 
+		void EventCertificateChanged(const char* keyprint) override
+		{
+			owner.publish(Events::HubCertificateChanged{handle, text(keyprint)});
+		}
+
 		/* Hub's own timer is the reconnect; this one is the hub saying nothing once connected. */
 		void EventTimeout(Samurai::Timer* timer) override
 		{
@@ -1874,6 +1879,11 @@ void QuickDC::Api::Service::run(const Commands::ConnectHub& command)
 void QuickDC::Api::Service::run(const Commands::DisconnectHub& command)
 {
 	if (HubSession* hub = session(command.hub)) hub->disconnect();
+}
+
+void QuickDC::Api::Service::run(const Commands::TrustHubCertificate& command)
+{
+	if (HubSession* hub = session(command.hub)) hub->trustCertificate(command.keyprint.c_str());
 }
 
 void QuickDC::Api::Service::run(const Commands::SetHubPolicy& command)
