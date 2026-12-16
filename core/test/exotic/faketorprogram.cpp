@@ -64,7 +64,7 @@ namespace {
 bool done = false;
 int status = 0;
 
-/* A torrc value, unquoted the simple way: the paths torprocess.cpp writes have no escapes on POSIX. */
+/* A torrc value, unquoted the simple way: a backslash takes the next character as it is. */
 std::string unquote(std::string text)
 {
 	if (text.size() >= 2 && text.front() == '"' && text.back() == '"') text = text.substr(1, text.size() - 2);
@@ -75,6 +75,18 @@ std::string unquote(std::string text)
 		out += text[n];
 	}
 	return out;
+}
+
+/* A QuotedString as Tor's replies have one: on Windows, every backslash of a path escaped. */
+std::string quote(const std::string& text)
+{
+	std::string out = "\"";
+	for (const char c : text)
+	{
+		if (c == '\\' || c == '"') out += '\\';
+		out += c;
+	}
+	return out + "\"";
 }
 
 std::string hex(const std::string& bytes)
@@ -571,8 +583,8 @@ class Session : public Samurai::IO::Net::SocketEventHandler, public Samurai::Tim
 		void answer(const std::string& line)
 		{
 			if (line == "PROTOCOLINFO 1")
-				return send("250-PROTOCOLINFO 1\r\n250-AUTH METHODS=COOKIE,SAFECOOKIE COOKIEFILE=\"" + shared.cookieFile
-					+ "\"\r\n250-VERSION Tor=\"0.4.9.18\"\r\n250 OK\r\n");
+				return send("250-PROTOCOLINFO 1\r\n250-AUTH METHODS=COOKIE,SAFECOOKIE COOKIEFILE=" + quote(shared.cookieFile)
+					+ "\r\n250-VERSION Tor=\"0.4.9.18\"\r\n250 OK\r\n");
 
 			if (line.compare(0, 13, "AUTHENTICATE ") == 0)
 			{

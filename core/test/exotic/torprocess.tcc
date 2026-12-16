@@ -16,6 +16,7 @@
 #include "config/settings.h"
 #include "network/onionservice.h"
 #include "network/tor.h"
+#include "network/torcontrol.h"
 #include "network/torprocess.h"
 
 #include "faketor.h"
@@ -136,7 +137,7 @@ EXO_TEST(torprocess_writes_a_torrc_of_its_own,
 	EXO_ASSERT(torrc.find("\nCookieAuthentication 1\n") != std::string::npos);
 	EXO_ASSERT(torrc.find("\nClientOnly 1\n") != std::string::npos);
 	EXO_ASSERT(torrc.find("\n__OwningControllerProcess " + std::to_string((int) getpid()) + "\n") != std::string::npos);
-	EXO_ASSERT(torrc.find("DataDirectory \"" + (std::filesystem::path(rig.dir) / "data").string() + "\"") != std::string::npos);
+	EXO_ASSERT(torrc.find("DataDirectory " + QuickDC::TorControl::quoted((std::filesystem::path(rig.dir) / "data").string())) != std::string::npos);
 	return 1;
 });
 
