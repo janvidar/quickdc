@@ -19,6 +19,8 @@
 #include <samurai/util/random.h>
 #include <samurai/stdc.h>
 #include "network/user.h"
+#include "api/core.h"
+#include "config/settings.h"
 #include "network/dc/dccommandparser.h"
 #include "network/dc/dccommandproxy.h"
 #include "network/dc/dcconnection.h"
@@ -109,6 +111,18 @@ void QuickDC::Hub::open()
 		attempts = 0;
 	}
 
+	/* No session, which only an end it never gets would free: reroute() opens it once set up. */
+	if (Settings::heldForSetup(*core.config))
+	{
+		requestedDisconnect = false;
+		waitingForSetup = true;
+		delete timer;
+		timer = 0;
+		listener->EventSystemError(QUICKDC_NOT_SET_UP "; not connecting until it is");
+		return;
+	}
+	waitingForSetup = false;
+
 	std::string scheme = url->getScheme();
 	
 	/**
@@ -135,7 +149,7 @@ void QuickDC::Hub::open()
 	requestedDisconnect = false;
 	delete timer;
 	timer = 0;
-	
+
 	if (session)
 	{
 		session->connect();
@@ -635,7 +649,7 @@ void QuickDC::Hub::refreshIdentity()
 
 void QuickDC::Hub::reroute()
 {
-	if (!session || requestedDisconnect) return;
+	if ((!session && !waitingForSetup) || requestedDisconnect) return;
 
 	QDBG("Reconnecting to '%s' by the new route", canonicalUrl);
 	connect();

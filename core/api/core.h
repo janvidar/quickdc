@@ -343,9 +343,12 @@ class Core {
 			 */
 			Api::SettingsGroups settings;
 			Api::SettingsGroups session;
+
+			/** A configuration never set up waits for the person (Settings::SetupDone) before anything reaches out. */
+			bool askFirst = false;
 		};
 
-		/** The client proper, over QUICKDC_HOME. */
+		/** The client proper, over QUICKDC_HOME; one never set up asks first (Home::askFirst). */
 		Core();
 
 		/**

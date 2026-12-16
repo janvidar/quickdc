@@ -663,6 +663,8 @@ class Hub
 		HubListener* listener;
 
 		bool requestedDisconnect;
+		/* Opened while the client was not set up: no session yet, and reroute() makes one. */
+		bool waitingForSetup = false;
 
 		/** Failed attempts in a row; zero once a connection has been established. */
 		size_t attempts;

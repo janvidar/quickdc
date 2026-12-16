@@ -33,15 +33,18 @@ std::optional<Samurai::IO::Net::ProxySettings> QuickDC::webProxy(const Preferenc
 
 const char* QuickDC::webProxyUnusable(const Preferences& config)
 {
+	if (Settings::heldForSetup(config)) return QUICKDC_NOT_SET_UP;
 	return torMode(config) ? torUnusable(config) : QUICKDC_WEBPROXY_UNUSABLE;
 }
 
 std::string QuickDC::webWaitReason(const Preferences& config)
 {
-	return webWaits(config) ? "Tor is not connected yet" : std::string();
+	if (!webWaits(config)) return std::string();
+	return Settings::heldForSetup(config) ? "QuickDC is not set up yet" : "Tor is not connected yet";
 }
 
 bool QuickDC::webWaits(const Preferences& config)
 {
+	if (Settings::heldForSetup(config)) return true;
 	return torMode(config) && Settings::read(config, Settings::BuiltInTor) && !torRoute(config, "web");
 }

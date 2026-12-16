@@ -268,3 +268,63 @@ EXO_TEST(torprocess_the_local_hub_has_an_onion_of_its_own,
 	EXO_ASSERT(stopped);
 	return 1;
 });
+
+/* The client proper waits for its person: no Tor until set up. An older configuration is asked once too; one a test builds never. */
+EXO_TEST(torprocess_nothing_runs_before_setup,
+{
+	Samurai::EventLoop probe;
+	const uint16_t port = SparePort::paired(probe);
+	if (!port) EXO_SKIP("no spare port");
+
+	const std::string home = scratchDir();
+	bool held = false, ran = false, once = false, older = false, unasked = false;
+	{
+		QuickDC::Core::Home where;
+		where.directory = home;
+		where.askFirst = true;
+		where.settings["Network"] = {{"Mode", "tor"}, {"Bind", "127.0.0.1"}, {"Bind6", ""},
+		                             {"Port", std::to_string(port)}, {"Reachability server", ""},
+		                             {"Tor program", QUICKDC_FAKETOR}};
+		QuickDC::Core core(where);
+		pump([&] { core.run(); }, [] { return false; }, 300);
+		held = QuickDC::Settings::heldForSetup(*core.config) && !core.tor->started() && !core.onion->started();
+
+		core.config->setBool("Setup", "Done", true);
+		pump([&] { core.run(); }, [&] { return !core.onion->address().empty(); });
+		ran = core.tor->state() == State::Ready && !core.onion->address().empty();
+		core.config->write();
+	}
+	{
+		QuickDC::Core::Home where;
+		where.directory = home;
+		where.askFirst = true;
+		QuickDC::Core core(where);
+		once = !QuickDC::Settings::heldForSetup(*core.config);
+	}
+	/* Older than the setting: no [Setup] in it at all. */
+	const std::string before = scratchDir();
+	std::ofstream(std::filesystem::path(before) / "quickdc.conf") << "[Network]\nMode=passive\nReachability server=\n";
+	{
+		QuickDC::Core::Home where;
+		where.directory = before;
+		QuickDC::Core core(where);
+		unasked = !QuickDC::Settings::heldForSetup(*core.config);
+	}
+	{
+		QuickDC::Core::Home where;
+		where.directory = before;
+		where.askFirst = true;
+		QuickDC::Core core(where);
+		older = QuickDC::Settings::heldForSetup(*core.config);
+	}
+	std::error_code ec;
+	std::filesystem::remove_all(home, ec);
+	std::filesystem::remove_all(before, ec);
+
+	EXO_ASSERT(held);
+	EXO_ASSERT(ran);
+	EXO_ASSERT(once);
+	EXO_ASSERT(unasked);
+	EXO_ASSERT(older);
+	return 1;
+});

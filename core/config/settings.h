@@ -178,6 +178,21 @@ inline constexpr Flag   BoardServe              {"Boards", "Offer what I have re
 inline constexpr Number BoardKeepDays           {"Boards", "Keep posts for days", 90};
 inline constexpr Number BoardCache              {"Boards", "Cache size", 256 * 1024 * 1024};
 
+/* [Setup] */
+/**
+ * False until the person has been through a front end's setup: till then nothing
+ * reaches out - no hub, gateway, reachability server, Tor, hub list or update feed.
+ * The client proper (Core::Home::askFirst) writes it false into any configuration
+ * without it, new or older than the setting, so every installation is asked once.
+ * Absent is set up, which is every configuration a test or qdc builds.
+ */
+inline constexpr Flag   SetupDone              {"Setup", "Done", true};
+
+inline bool heldForSetup(const Preferences& from) { return !read(from, SetupDone); }
+
+/** What a hub, a hub list or an update check held for it says. */
+#define QUICKDC_NOT_SET_UP "QuickDC is not set up yet"
+
 /* [Local hub] */
 inline constexpr Flag   HubEnabled             {"Local hub", "Enabled", false};
 /** The hub's onion service key in Tor mode, as Tor gave it; its address is the hub's for Tor users. */

@@ -492,10 +492,13 @@ struct NetworkPlan {
 	QuickDC::NetworkModeKeys keys;
 	QuickDC::DCServer::Endpoint endpoint;
 	std::string address;
+	/* Not set up yet: nothing is forwarded, measured or dialled. */
+	bool held = false;
 
 	bool operator==(const NetworkPlan& other) const
 	{
 		return mode == other.mode
+			&& held == other.held
 			&& keys.activeMode == other.keys.activeMode
 			&& keys.useUpnp == other.keys.useUpnp
 			&& keys.forceActive == other.keys.forceActive
@@ -519,6 +522,7 @@ NetworkPlan planFrom(const QuickDC::Preferences& config)
 	/* Ports set by hand are forwarded by hand, one number for both; automatic mode forwards each itself. */
 	plan.endpoint.pairUdp = plan.mode != QuickDC::NetworkMode::Automatic;
 	plan.address = QuickDC::Settings::read(config, QuickDC::Settings::Address);
+	plan.held = QuickDC::Settings::heldForSetup(config);
 
 	/* For the onion service of a later phase, which forwards to the loopback; see network/tor.h. */
 	if (plan.mode == QuickDC::NetworkMode::Tor)
@@ -593,7 +597,7 @@ class QuickDC::Core::Automation : public AutomationState, private PreferencesLis
 				return;
 			}
 
-			if (group == "Network") networkChanged = true;
+			if (group == "Network" || group == "Setup") networkChanged = true;
 			else if (group == "User") identityChanged = true;
 			else if (group == "Local hub") localHubChanged = true;
 		}
@@ -634,7 +638,7 @@ void AutomationState::applyMapping()
 	const uint16_t udp = core->server && core->server->listeningUdp(false) ? core->server->boundUdpPort() : bound;
 
 	/* What is measured before the gateway answers is about the network without it. */
-	measurement_owed = mapping.apply(gateway, plan.keys.useUpnp && bound, bound, udp);
+	measurement_owed = mapping.apply(gateway, plan.keys.useUpnp && bound && !plan.held, bound, udp);
 }
 
 void AutomationState::considerMapping(const QuickDC::DropVerdict&)
@@ -645,7 +649,7 @@ void AutomationState::considerMapping(const QuickDC::DropVerdict&)
 	GatewayOf gateway(*core->portforward);
 	const uint16_t bound = core->server && core->server->listening(false) ? core->server->boundPort() : 0;
 	const uint16_t udp = core->server && core->server->listeningUdp(false) ? core->server->boundUdpPort() : bound;
-	measurement_owed = mapping.passive(gateway, plan.keys.useUpnp && bound, bound, udp);
+	measurement_owed = mapping.passive(gateway, plan.keys.useUpnp && bound && !plan.held, bound, udp);
 }
 
 /*
@@ -656,7 +660,7 @@ void AutomationState::considerMapping(const QuickDC::DropVerdict&)
 void QuickDC::Core::Automation::measure(const NetworkPlan& plan)
 {
 	/* The plan names a default server when none is stored; only a stored one was chosen. */
-	if (measurement_owed || !core->config) return;
+	if (measurement_owed || !core->config || plan.held) return;
 	if (QuickDC::Settings::read(*core->config, QuickDC::Settings::ReachabilityServer).empty()) return;
 
 	if (plan.keys.activeMode) startDropCheck(*core, false);
@@ -691,7 +695,7 @@ void QuickDC::Core::Automation::applyOnion()
 		core->onion->stop();
 		core->hubOnion->stop();
 	};
-	if (!torMode(config) || !core->server || !core->server->peerDoor())
+	if (!torMode(config) || Settings::heldForSetup(config) || !core->server || !core->server->peerDoor())
 		return stop();
 
 	OnionService::Wanted wanted;
@@ -746,7 +750,7 @@ void QuickDC::Core::Automation::applyTor()
 	if (!core->tor || !core->config) return;
 
 	const Preferences& config = *core->config;
-	if (!torMode(config) || !Settings::read(config, Settings::BuiltInTor))
+	if (!torMode(config) || !Settings::read(config, Settings::BuiltInTor) || Settings::heldForSetup(config))
 	{
 		core->tor->stop();
 		return;
@@ -795,6 +799,7 @@ void QuickDC::Core::Automation::reconcile()
 		applyMapping();
 
 		const bool advertisedChanged = plan.mode != applied.mode
+			|| plan.held != applied.held
 			|| plan.keys.activeMode != applied.keys.activeMode
 			|| plan.keys.forceActive != applied.keys.forceActive
 			|| plan.endpoint != applied.endpoint
@@ -807,6 +812,8 @@ void QuickDC::Core::Automation::reconcile()
 		}
 
 		if ((plan.mode == NetworkMode::Tor) != (applied.mode == NetworkMode::Tor)) reroute();
+		/* Hubs opened while it was held were left waiting for this. */
+		else if (applied.held && !plan.held && core->hubs) core->hubs->reroute();
 
 		applied = plan;
 	}
@@ -824,7 +831,7 @@ void QuickDC::Core::Automation::reconcile()
 }
 
 
-QuickDC::Core::Core() : Core(Home{QUICKDC_HOME, {}, {}})
+QuickDC::Core::Core() : Core(Home{QUICKDC_HOME, {}, {}, true})
 {
 }
 
@@ -850,6 +857,8 @@ QuickDC::Core::Core(const Home& home)
 
 	session = new Preferences(dir + "/session.conf");
 
+	if (home.askFirst && config->peekString(Settings::SetupDone.group, Settings::SetupDone.key, "").empty())
+		config->setBool(Settings::SetupDone.group, Settings::SetupDone.key, false);
 	for (const auto& [group, values] : home.settings)
 		for (const auto& [key, value] : values) config->setString(group, key, value);
 	for (const auto& [group, values] : home.session)
@@ -960,7 +969,7 @@ QuickDC::Core::Core(const Home& home)
 	const bool named =
 		!QuickDC::Settings::read(*config, QuickDC::Settings::ReachabilityServer).empty();
 
-	if (named && !automation->measurement_owed)
+	if (named && !automation->measurement_owed && !Settings::heldForSetup(*config))
 	{
 		if (wanted.activeMode)
 			startDropCheck(*this, false);

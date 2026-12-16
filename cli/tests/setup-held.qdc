@@ -1,0 +1,33 @@
+# A configuration the client proper made new waits for the person: with [Setup]
+# Done false nothing reaches out. A hub opened stays open and unconnected, a hub
+# list is not fetched, and the status says why; once set up, both go ahead
+# without being asked again.
+
+preset application Setup Done 0
+preset application Network Mode advanced
+preset application Network Bind 127.0.0.1
+preset application Network Bind6 ""
+preset application Network Port ${PORT}
+preset application "Local hub" Enabled 1
+preset application Hublists Total 1
+preset application Hublists "List 0" http://127.0.0.1:${HTTP}/one.xml
+
+serve ${HTTP} ${LISTS}
+
+state
+wait CoreStatus request!=0 setUp=false localHub=true
+
+open adc://127.0.0.1:${PORT} as hub
+connect hub
+wait HubSystemError hub=hub "message=QuickDC is not set up yet; not connecting until it is"
+hublist-refresh force
+wait HubListSources "sources.0.waiting=QuickDC is not set up yet" sources.0.fetching=false
+sleep 2s
+expect-served ${HTTP} 0
+expect-no HubStatusChanged hub=hub status=LoggedIn
+
+set application Setup Done 1
+wait CoreStatus setUp=true
+wait HubStatusChanged hub=hub status=LoggedIn timeout=30s
+wait HubListSources sources.0.hubs=3 sources.0.waiting= timeout=30s
+expect-served ${HTTP} 1

@@ -1285,6 +1285,8 @@ struct CoreStatus {
 	std::string torProblem;
 	/** host:port where it takes SOCKS connections once "ready"; empty before. */
 	std::string torSocks;
+	/** False until the person has set the client up (Settings::SetupDone): nothing reaches out till then. */
+	bool setUp = true;
 };
 
 struct ConnectionsSnapshot {

@@ -111,6 +111,11 @@ if(QDC_SHELL_TESTS)
                 -D LISTS=${scripts}/hublists --quiet ${scripts}/web-proxy.qdc)
     set_tests_properties(cli_web_proxy PROPERTIES TIMEOUT 120)
 
+    add_test(NAME cli_setup_held
+        COMMAND ${QDC_SH} ${scenario} 0 - $<TARGET_FILE:qdc> --free-port PORT --free-port HTTP
+                -D LISTS=${scripts}/hublists --quiet ${scripts}/setup-held.qdc)
+    set_tests_properties(cli_setup_held PROPERTIES TIMEOUT 120)
+
     add_test(NAME cli_favourites
         COMMAND ${QDC_SH} ${scenario} 0 - $<TARGET_FILE:qdc> --quiet ${scripts}/favourites.qdc)
 
