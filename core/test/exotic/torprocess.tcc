@@ -61,6 +61,17 @@ void mode(const char* how)
 #endif
 }
 
+/* No such process any more; Windows is taken at TorProcess's word. A directive cannot sit in a test's body, a macro argument. */
+bool gone(int pid)
+{
+#if defined(_WIN32)
+	(void) pid;
+	return true;
+#else
+	return kill(pid, 0) != 0;
+#endif
+}
+
 /* A TorProcess on a loop of its own, the states it went through, and a directory removed after. */
 struct Rig {
 	Samurai::EventLoop loop;
@@ -177,9 +188,7 @@ EXO_TEST(torprocess_stop_ends_tor,
 	rig.tor.stop();
 	EXO_ASSERT(rig.tor.state() == State::Off && !rig.tor.started());
 	EXO_ASSERT(rig.tor.socks().empty() && rig.tor.problem().empty());
-#if !defined(_WIN32)
-	EXO_ASSERT(kill(pid, 0) != 0);
-#endif
+	EXO_ASSERT(gone(pid));
 	return 1;
 });
 

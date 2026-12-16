@@ -200,11 +200,16 @@ class Counter : public Samurai::IO::Net::ServerSocketEventHandler, public Samura
 	public:
 		explicit Counter(Samurai::EventLoop& loop) : loop(loop) { }
 
+		/* On ::1 too where there is one, at the same port: "localhost" is either, by the machine. */
 		bool listen()
 		{
 			Samurai::IO::Net::InetSocketAddress at(Samurai::IO::Net::InetAddress("127.0.0.1"), 0);
 			server = Samurai::IO::Net::ServerSocket::create(loop, this, at);
-			return server && server->listen();
+			if (!server || !server->listen()) return false;
+			Samurai::IO::Net::InetSocketAddress at6(Samurai::IO::Net::InetAddress("::1"), server->getLocalPort());
+			server6 = Samurai::IO::Net::ServerSocket::create(loop, this, at6);
+			if (server6 && !server6->listen()) server6.reset();
+			return true;
 		}
 
 		uint16_t port() const { return server ? server->getLocalPort() : 0; }
@@ -229,6 +234,7 @@ class Counter : public Samurai::IO::Net::ServerSocketEventHandler, public Samura
 	private:
 		Samurai::EventLoop& loop;
 		std::shared_ptr<Samurai::IO::Net::ServerSocket> server;
+		std::shared_ptr<Samurai::IO::Net::ServerSocket> server6;
 		std::vector<std::shared_ptr<Samurai::IO::Net::Socket>> peers;
 };
 
