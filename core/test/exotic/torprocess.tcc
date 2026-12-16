@@ -300,8 +300,11 @@ EXO_TEST(torprocess_nothing_runs_before_setup,
 		held = QuickDC::Settings::heldForSetup(*core.config) && !core.tor->started() && !core.onion->started();
 
 		core.config->setBool("Setup", "Done", true);
-		pump([&] { core.run(); }, [&] { return !core.onion->address().empty(); });
-		ran = core.tor->state() == State::Ready && !core.onion->address().empty();
+		/* The onion service asks once the control port is up, so its address can
+		 * come before Tor has finished bootstrapping. */
+		const auto up = [&] { return core.tor->state() == State::Ready && !core.onion->address().empty(); };
+		pump([&] { core.run(); }, up);
+		ran = up();
 		core.config->write();
 	}
 	{
