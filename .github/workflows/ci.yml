@@ -1,9 +1,6 @@
 #
 ## Continuous integration for QuickDC
 ##
-## Lives in .github/workflows because Gitea Actions reads that path as well as
-## its own, so one file serves both remotes.
-##
 ## Every job configures with QUICKDC_REQUIRE_AUTOTESTS=ON. Without it an absent
 ## exotic drops the whole autotest suite and ctest still reports every remaining
 ## test green, so a run that skipped it looks exactly like one that did not - see
