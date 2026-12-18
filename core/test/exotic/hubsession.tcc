@@ -30,6 +30,8 @@
 #include "network/adc/adcudp.h"
 #include "network/adc/parser.h"
 #include "network/searchtokens.h"
+#include "network/sudp.h"
+#include "network/probe.h"
 #include "network/downloadqueue.h"
 #include "network/filesource.h"
 #include "api/attachments.h"
@@ -4149,6 +4151,219 @@ EXO_TEST(hubsession_our_own_search_is_not_answered,
 
 	s.hub.drain();
 	EXO_ASSERT(s.hub.received.find("DRES") == std::string::npos);
+	return 1;
+});
+
+/* ------------------------------------------------------------------------- */
+/* SUDP: answers over UDP sealed with the asker's key                        */
+/* ------------------------------------------------------------------------- */
+
+namespace {
+
+/* A peer's UDP port, keeping the first datagram that reaches it. */
+class Catcher final : public Samurai::IO::Net::DatagramEventHandler
+{
+	public:
+		Catcher()
+		{
+			Samurai::IO::Net::InetSocketAddress at(Samurai::IO::Net::InetAddress("127.0.0.1"), 0);
+			socket = Samurai::IO::Net::DatagramSocket::create(core->loop(), this, at);
+			if (socket && socket->listen()) port = socket->getLocalPort();
+		}
+
+		void EventGotDatagram(Samurai::IO::Net::DatagramSocket*, Samurai::IO::Net::DatagramPacket* packet) override
+		{
+			if (got.empty() && packet && packet->getBuffer())
+				got = packet->getBuffer()->copyRange(0, packet->getBuffer()->size());
+		}
+
+		void EventDatagramError(const Samurai::IO::Net::DatagramSocket*, const char*) override { }
+
+		std::shared_ptr<Samurai::IO::Net::DatagramSocket> socket;
+		uint16_t port = 0;
+		std::string got;
+};
+
+/* What a peer with a UDP port of its own is told, when it searches for 'tth'. */
+std::string answerOverUdp(const std::string& tth, const std::string& extra)
+{
+	ActiveCore active;
+	Session s;
+	if (!s.hub.listening || !s.ready || !s.login()) return std::string();
+
+	Catcher peer;
+	if (!peer.port) return std::string();
+
+	s.say("BINF BBBB NIalice I4127.0.0.1 U4" + std::to_string(peer.port) + " SUSUDP,UDP4");
+	s.say("BSCH BBBB TR" + tth + " TOasked" + extra);
+	pump([&] { return !peer.got.empty(); }, 500);
+	return peer.got;
+}
+
+}
+
+/*
+ * The case that started this: a search carrying KY is answered over UDP sealed with
+ * that key, and only someone holding the key can read what was found.
+ */
+EXO_TEST(hubsession_an_answer_asked_for_with_a_key_is_sealed_with_it,
+{
+	Offered offered;
+	if (!offered.ready) EXO_SKIP("could not hash a file to offer");
+
+	const std::optional<QuickDC::SUDP::Key> key = QuickDC::SUDP::drawKey();
+	EXO_ASSERT(key.has_value());
+
+	const std::string got = answerOverUdp(offered.tth, " KY" + QuickDC::SUDP::encodeKey(*key));
+	if (got.empty()) EXO_SKIP("no datagram reached the loopback peer");
+
+	EXO_ASSERT(got.compare(0, 4, "URES") != 0);
+	EXO_ASSERT(got.find(offered.tth) == std::string::npos);
+
+	const std::optional<std::string> opened = QuickDC::SUDP::open(*key,
+		std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(got.data()), got.size()));
+	EXO_ASSERT(opened.has_value());
+	EXO_ASSERT(opened->compare(0, 5, "URES ") == 0);
+	EXO_ASSERT(opened->find("TR" + offered.tth) != std::string::npos);
+	EXO_ASSERT(opened->find("TOasked") != std::string::npos);
+	return 1;
+});
+
+/* And one that gave no key - or something that is not one - is answered as before. */
+EXO_TEST(hubsession_an_answer_asked_for_without_a_key_is_plain,
+{
+	Offered offered;
+	if (!offered.ready) EXO_SKIP("could not hash a file to offer");
+
+	const std::string plain = answerOverUdp(offered.tth, "");
+	if (plain.empty()) EXO_SKIP("no datagram reached the loopback peer");
+	EXO_ASSERT(plain.compare(0, 5, "URES ") == 0);
+	EXO_ASSERT(plain.find("TR" + offered.tth) != std::string::npos);
+
+	const std::string broken = answerOverUdp(offered.tth, " KYnotakey");
+	if (broken.empty()) EXO_SKIP("no datagram reached the loopback peer");
+	EXO_ASSERT(broken.compare(0, 5, "URES ") == 0);
+	return 1;
+});
+
+/*
+ * Our own searches offer a key over TLS, where only the hub and its users see it,
+ * and not in the clear, where sealing the answer would hide nothing. The TLS half
+ * is asked of a session rather than driven over the wire, for the reason
+ * hubsession_an_adcs_hub_requires_encrypted_peer_connections gives.
+ */
+EXO_TEST(hubsession_a_search_offers_a_key_only_over_tls,
+{
+	class Probe : public ADC::HubSession
+	{
+		public:
+			Probe(QuickDC::Hub* ui, QuickDC::HubListener* l,
+			      Samurai::IO::Net::URL* url, bool secure)
+				: ADC::HubSession(ui, l, url, secure) { }
+
+			using ADC::HubSession::searchReplyKey;
+	};
+
+	Listener listener;
+	Samurai::IO::Net::URL url("adcs://127.0.0.1:1511");
+	QuickDC::Hub ui(*core, &listener, &url);
+
+	QuickDC::Share::SearchRequest request(QuickDC::Share::SearchRequest::SizeAny,
+		0, "AAXFLX5NO4T54FMVTGZ6UXER2QKN6J2IGGL3W7A", 0, 0);
+	const std::string token = core->searchTokens->issue();
+	request.setToken(token.c_str());
+
+	Probe encrypted(&ui, &listener, &url, true);
+	const std::string key = encrypted.searchReplyKey(&request);
+	EXO_ASSERT(!key.empty());
+	EXO_ASSERT(key == core->searchTokens->replyKey(token.c_str()));
+
+	Probe plain(&ui, &listener, &url, false);
+	EXO_ASSERT(plain.searchReplyKey(&request).empty());
+	return 1;
+});
+
+/* And on the wire, a plain hub's search carries no key. */
+EXO_TEST(hubsession_a_search_in_the_clear_carries_no_key,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready);
+	EXO_ASSERT(s.login());
+
+	s.hub.drain();
+	s.hub.received.clear();
+
+	QuickDC::Share::SearchRequest request(QuickDC::Share::SearchRequest::SizeAny,
+		0, "AAXFLX5NO4T54FMVTGZ6UXER2QKN6J2IGGL3W7A", 0, 0);
+	const std::string token = core->searchTokens->issue();
+	request.setToken(token.c_str());
+	s.session->sendSearchRequest(&request);
+
+	std::string line;
+	EXO_ASSERT(s.hub.nextLine(line));
+	EXO_ASSERT(line.compare(0, 5, "BSCH ") == 0);
+	EXO_ASSERT(infField(line, "TO") == token);
+	EXO_ASSERT(infField(line, "KY").empty());
+	return 1;
+});
+
+EXO_TEST(hubsession_sudp_is_claimed,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready);
+
+	std::string line;
+	EXO_ASSERT(s.hub.nextLine(line));
+	s.say("ISUP ADBASE ADTIGR");
+	s.say("ISID AAAA");
+	EXO_ASSERT(s.hub.nextLine(line));
+	EXO_ASSERT(line.compare(0, 4, "BINF") == 0);
+	EXO_ASSERT(claims(line, ADC_EXT_SUDP));
+	return 1;
+});
+
+/*
+ * A sealed answer to one of our searches, arriving on the peer port, is opened and
+ * taken as what it is - which the reachability record shows, since only an answer
+ * to something we asked counts there.
+ */
+EXO_TEST(hubsession_a_sealed_answer_to_our_search_is_opened,
+{
+	QuickDC::Reachability* known = core->reachability;
+	QuickDC::SearchTokens* tokens = core->searchTokens;
+	known->forget();
+	tokens->forget();
+
+	const std::string token = tokens->issue();
+	const std::optional<QuickDC::SUDP::Key> key = QuickDC::SUDP::parseKey(tokens->replyKey(token.c_str()));
+	EXO_ASSERT(key.has_value());
+
+	const std::optional<std::string> sealed =
+		QuickDC::SUDP::seal(*key, "URES AAAA FNfile.txt SI100 SL1 TO" + token + "\n");
+	EXO_ASSERT(sealed.has_value());
+
+	Samurai::IO::Net::InetAddress address("198.51.100.9");
+	Samurai::IO::Net::InetSocketAddress source(address, 1412);
+	Samurai::IO::Net::DatagramPacket packet(reinterpret_cast<const uint8_t*>(sealed->data()), sealed->size());
+	packet.setAddress(&source);
+
+	QuickDC::ProtocolProbe::probeDatagram(*core, 0, &packet);
+	EXO_ASSERT(known->udp() == QuickDC::Reachability::State::Reachable);
+
+	/* Sealed with a key we never gave out, it is noise. */
+	known->forget();
+	const std::optional<QuickDC::SUDP::Key> stranger = QuickDC::SUDP::drawKey();
+	EXO_ASSERT(stranger.has_value());
+	const std::optional<std::string> other =
+		QuickDC::SUDP::seal(*stranger, "URES AAAA FNfile.txt SI100 SL1 TO" + token + "\n");
+	EXO_ASSERT(other.has_value());
+
+	Samurai::IO::Net::DatagramPacket noise(reinterpret_cast<const uint8_t*>(other->data()), other->size());
+	noise.setAddress(&source);
+	QuickDC::ProtocolProbe::probeDatagram(*core, 0, &noise);
+	EXO_ASSERT(known->udp() == QuickDC::Reachability::State::Unknown);
 	return 1;
 });
 

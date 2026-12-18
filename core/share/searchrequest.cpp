@@ -26,6 +26,10 @@ QuickDC::Share::SearchRequest::SearchRequest(enum SizePolicy sp, uint64_t size_,
 QuickDC::Share::SearchRequest::~SearchRequest() {
 }
 
+void QuickDC::Share::SearchRequest::setReplyKey(const char* base32) {
+	replyKey = base32 ? QuickDC::SUDP::parseKey(base32) : std::nullopt;
+}
+
 void QuickDC::Share::SearchRequest::setToken(const char* token_) {
 	if (token_) token = token_;
 }

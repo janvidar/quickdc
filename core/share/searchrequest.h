@@ -7,8 +7,10 @@
 #define HAVE_QUICKDC_SEARCHREQUEST_H
 
 #include "quickdc.h"
+#include <optional>
 #include <string>
 #include <vector>
+#include "network/sudp.h"
 #include "share/sharemanager.h"
 
 namespace DC  { class HubSession; }
@@ -97,6 +99,15 @@ class SearchRequest {
 		 */
 		const char* getTTH() const { return tth.empty() ? 0 : tth.c_str(); }
 
+		/**
+		 * The key the asker wants a UDP answer sealed with (SUDP), or null when
+		 * the search did not ask for one.
+		 */
+		const QuickDC::SUDP::Key* getReplyKey() const { return replyKey ? &*replyKey : 0; }
+
+		/** From KY; anything that is not a key leaves the search unencrypted. */
+		void setReplyKey(const char* base32);
+
 		uint64_t getSize() const { return size; }
 		enum SizePolicy getSizePolicy() const { return size_type; }
 		enum FilePolicy getFileType() const { return file_type; }
@@ -117,6 +128,7 @@ class SearchRequest {
 		std::vector<std::string> extension;
 		std::string tth;
 		std::string token;
+		std::optional<QuickDC::SUDP::Key> replyKey;
 		uint64_t size;
 		enum SizePolicy size_type;
 		enum FilePolicy file_type;

@@ -7,8 +7,12 @@
 #define HAVE_QUICKDC_SEARCHTOKENS_H
 
 #include "quickdc.h"
+#include "network/sudp.h"
 
+#include <cstdint>
 #include <deque>
+#include <optional>
+#include <span>
 #include <string>
 
 /*
@@ -59,13 +63,32 @@ class SearchTokens
 		/** Whether this is a token from a search still remembered. */
 		bool issued(const char* token) const;
 
+		/**
+		 * The key a search's UDP answers are to be sealed with, as KY carries it,
+		 * or an empty string when the token is not remembered or no key could be
+		 * drawn for it - in which case the search asks for nothing.
+		 */
+		std::string replyKey(const char* token) const;
+
+		/**
+		 * The message a sealed datagram carries, tried against the key of every
+		 * search still remembered, or nothing when it answers none of them.
+		 */
+		std::optional<std::string> open(std::span<const uint8_t> datagram) const;
+
 		size_t outstanding() const { return tokens.size(); }
 
 		void forget();
 
 	private:
+		struct Search
+		{
+			std::string token;
+			std::optional<SUDP::Key> key;
+		};
+
 		/* In the order they were issued, so the oldest is the one to drop. */
-		std::deque<std::string> tokens;
+		std::deque<Search> tokens;
 };
 
 }

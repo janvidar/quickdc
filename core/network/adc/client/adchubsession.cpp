@@ -23,6 +23,8 @@
 #include "network/usermanager.h"
 #include "network/adc/adcbbs.h"
 #include "network/adc/adccommon.h"
+#include "network/searchtokens.h"
+#include "network/sudp.h"
 #include "network/adc/adccommandproxy.h"
 #include "network/adc/adccommands.h"
 #include "network/adc/cid.h"
@@ -819,8 +821,6 @@ void ADC::HubSession::EventSearchReply(QuickDC::Share::SearchReply* reply)
 
 	if ((udp4 || udp6) && getCore().server)
 	{
-		/* Send UDP packet */
-
 		ADC::Command cmd(FOURCC('U','R','E','S'), getCore().identity->getCID());
 		cmd.addArgument("FN", file->getPublicName());
 		cmd.addArgument("SI", std::to_string(file->getSize()));
@@ -831,15 +831,33 @@ void ADC::HubSession::EventSearchReply(QuickDC::Share::SearchReply* reply)
 
 		Samurai::IO::Buffer buffer;
 		cmd.write(&buffer);
-		Samurai::IO::Net::DatagramPacket packet(&buffer);
-		Samurai::IO::Net::InetSocketAddress peerAddr = udp4
-			? Samurai::IO::Net::InetSocketAddress(user->getAddressIPv4(), user->getPortIPv4(), Samurai::IO::Net::InetAddress::Version::IPv4)
-			: Samurai::IO::Net::InetSocketAddress(user->getAddressIPv6(), user->getPortIPv6(), Samurai::IO::Net::InetAddress::Version::IPv6);
-		packet.setAddress(&peerAddr);
-		getCore().server->send(&packet);
+		std::string datagram = buffer.copyRange(0, buffer.size());
 
+		/*
+		 * Sealed when the asker gave a key (SUDP). A peer that asked for that may
+		 * well throw away anything that is not, so when the seal cannot be made
+		 * the answer goes through the hub rather than out in the clear.
+		 */
+		bool sendable = true;
+		if (const QuickDC::SUDP::Key* key = req->getReplyKey())
+		{
+			std::optional<std::string> sealed = QuickDC::SUDP::seal(*key, datagram);
+			if (sealed) datagram = std::move(*sealed);
+			else sendable = false;
+		}
+
+		if (sendable)
+		{
+			Samurai::IO::Net::DatagramPacket packet(reinterpret_cast<const uint8_t*>(datagram.data()), datagram.size());
+			Samurai::IO::Net::InetSocketAddress peerAddr = udp4
+				? Samurai::IO::Net::InetSocketAddress(user->getAddressIPv4(), user->getPortIPv4(), Samurai::IO::Net::InetAddress::Version::IPv4)
+				: Samurai::IO::Net::InetSocketAddress(user->getAddressIPv6(), user->getPortIPv6(), Samurai::IO::Net::InetAddress::Version::IPv6);
+			packet.setAddress(&peerAddr);
+			getCore().server->send(&packet);
+			return;
+		}
 	}
-	else
+
 	{
 		/* Send result via server */
 		ADC::Command* cmd = new ADC::Command(FOURCC('D','R','E','S'), localSid(), user->getID());
@@ -1243,6 +1261,10 @@ void ADC::HubSession::collectClientInfo(std::vector<ADC::InfField>& fields)
 		claim(ADC_EXT_NATT_DRAFT);
 	}
 
+	/* Answers to a search that gave a key go back sealed with it, and ours ask
+	   for the same on a TLS hub; see sudp.h. */
+	claim(ADC_EXT_SUDP);
+
 	claim(ADC_EXT_RICHTEXT);
 
 	fields.emplace_back("SU", supports);
@@ -1361,7 +1383,22 @@ void ADC::HubSession::sendSearchRequest(QuickDC::Share::SearchRequest* request)
 	}
 
 	if (request->getToken()) cmd->addArgument("TO", request->getToken());
+
+	const std::string key = searchReplyKey(request);
+	if (!key.empty()) cmd->addArgument("KY", key);
+
 	send(cmd);
+}
+
+
+/*
+ * Offered only over TLS: on a plaintext hub the key crosses the same wire the
+ * answers would, and sealing them would hide nothing from anyone watching it.
+ */
+std::string ADC::HubSession::searchReplyKey(const QuickDC::Share::SearchRequest* request) const
+{
+	if (!secure || !request || !request->getToken() || !getCore().searchTokens) return std::string();
+	return getCore().searchTokens->replyKey(request->getToken());
 }
 
 

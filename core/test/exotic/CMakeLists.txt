@@ -72,6 +72,7 @@ set(QUICKDC_EXOTIC_TESTS
     dropcheck.tcc
     networkmode.tcc
     searchtokens.tcc
+    sudp.tcc
     subscription.tcc
     inbox.tcc
     service.tcc

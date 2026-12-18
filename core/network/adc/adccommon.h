@@ -38,6 +38,7 @@ typedef uint32_t sid_t;
 #define ADC_EXT_ZLIG                    "ZLIG" /* p2p: zlib transfer */
 #define ADC_EXT_ZLIF                    "ZLIF" /* full compressed connection (zon, zoff) */
 #define ADC_EXT_PFSR                    "PFSR" /* partial file sharing (PSR) */
+#define ADC_EXT_SUDP                    "SUDP" /* search results over UDP, encrypted with the searcher's key */
 #define ADC_EXT_NATT                    "NATT" /* p2p: NAT traversal for two passive clients */
 #define ADC_EXT_ONIO                    "ONIO" /* p2p: dials onion addresses, and is reached at OA where it has one; docs/tor.md */
 

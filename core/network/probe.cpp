@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include "network/dropcheck.h"
+#include "network/searchtokens.h"
+#include "network/sudp.h"
 
 #include <drop/responder.h>
 #include "network/connectionmanager.h"
@@ -22,7 +24,10 @@
 #include "config/preferences.h"
 
 #include <string.h>
+#include <optional>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #define FOURCC(a, b, c, d) (static_cast<uint32_t>( static_cast<uint32_t>(a) << 24 | (static_cast<uint32_t>(b) << 16) | (static_cast<uint32_t>(c) << 8) | static_cast<uint32_t>(d)))
 
@@ -282,7 +287,29 @@ void QuickDC::ProtocolProbe::probeDatagram(QuickDC::Core& core, Samurai::IO::Net
 		}
 	}
 
-	switch (QuickDC::identifyDatagram(head, sizeof(head))) {
+	const Protocol protocol = QuickDC::identifyDatagram(head, sizeof(head));
+
+	/*
+	 * An answer to one of our searches sealed with the key it gave (SUDP) looks
+	 * like noise from the outside, so noise of the right length is tried against
+	 * those keys. Only ever handed on as ADC: a key is ours, but what it opens is
+	 * still whatever the sender wrote.
+	 */
+	if (protocol == Protocol::Unknown && core.searchTokens && SUDP::couldBeSealed(packet->size())) {
+		std::vector<uint8_t> sealed(packet->size());
+		for (size_t n = 0; n < sealed.size(); n++)
+			sealed[n] = static_cast<uint8_t>(buffer->at(n));
+
+		std::optional<std::string> message = core.searchTokens->open(sealed);
+		if (message && QuickDC::identifyDatagram(message->data(), message->size()) == Protocol::ADC) {
+			Samurai::IO::Net::DatagramPacket opened(reinterpret_cast<const uint8_t*>(message->data()), message->size());
+			opened.setAddress(packet->getAddress());
+			ADC::DatagramHandler::onDatagram(core, socket, &opened);
+		}
+		return;
+	}
+
+	switch (protocol) {
 		case Protocol::ADC:
 			ADC::DatagramHandler::onDatagram(core, socket, packet);
 			break;

@@ -294,6 +294,12 @@ class HubSession :
 		bool mustEncryptPeers() const;
 
 		/**
+		 * The KY a search goes out with (SUDP), or an empty string when it
+		 * should ask for nothing - which is always, on a hub reached in the clear.
+		 */
+		std::string searchReplyKey(const QuickDC::Share::SearchRequest* request) const;
+
+		/**
 		 * The protocol to name in a CTM or RCM for this user, read off the SU
 		 * field of their INF.
 		 *

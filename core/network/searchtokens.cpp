@@ -49,7 +49,9 @@ void QuickDC::SearchTokens::remember(const char* token)
 	/* Already outstanding: a search repeated to several hubs is one search. */
 	if (issued(token)) return;
 
-	tokens.push_back(token);
+	/* Drawn for every search, whether or not its hub will be told it: the hub
+	   decides that, and a key nobody asked with is never used. */
+	tokens.push_back({ token, SUDP::drawKey() });
 
 	/* The oldest goes. A reply arrives seconds after the search that asked for it,
 	   so the ones that have fallen off the end are ones nothing will answer. */
@@ -62,7 +64,35 @@ bool QuickDC::SearchTokens::issued(const char* token) const
 {
 	if (!token || !*token) return false;
 
-	return std::find(tokens.begin(), tokens.end(), token) != tokens.end();
+	return std::find_if(tokens.begin(), tokens.end(),
+		[token](const Search& search) { return search.token == token; }) != tokens.end();
+}
+
+
+std::string QuickDC::SearchTokens::replyKey(const char* token) const
+{
+	if (!token || !*token) return std::string();
+
+	for (const Search& search : tokens)
+		if (search.token == token)
+			return search.key ? SUDP::encodeKey(*search.key) : std::string();
+
+	return std::string();
+}
+
+
+/* Newest first: an answer to the search just sent is the likeliest to arrive. */
+std::optional<std::string> QuickDC::SearchTokens::open(std::span<const uint8_t> datagram) const
+{
+	if (!SUDP::couldBeSealed(datagram.size())) return std::nullopt;
+
+	for (auto it = tokens.rbegin(); it != tokens.rend(); ++it)
+	{
+		if (!it->key) continue;
+		if (std::optional<std::string> message = SUDP::open(*it->key, datagram))
+			return message;
+	}
+	return std::nullopt;
 }
 
 

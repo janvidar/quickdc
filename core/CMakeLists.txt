@@ -44,6 +44,7 @@ set(QUICKDC_SOURCES
     network/portforward.cpp
     network/reachability.cpp
     network/searchtokens.cpp
+    network/sudp.cpp
     network/probe.cpp
     network/securitymanager.cpp
     network/transfer.cpp

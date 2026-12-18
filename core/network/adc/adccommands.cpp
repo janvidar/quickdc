@@ -475,6 +475,7 @@ bool ADC::CmdSearch::invoke(ADC::Command* cmd) {
 	request->setTTH(tth);
 	request->setType(file_type);
 	request->setToken(token);
+	request->setReplyKey(cmd->getArgument("KY", 2));
 	request->setSizePolicy(size_type);
 	request->setSize(size);
 	request->setUser(user);

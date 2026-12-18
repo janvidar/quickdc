@@ -243,3 +243,53 @@ EXO_TEST(searchtokens_forgetting_leaves_nothing_behind,
 	EXO_ASSERT(!tokens.issued("srcABCDEFGH"));
 	return 1;
 });
+
+/* ------------------------------------------------------------------------- */
+/* Reply keys (SUDP)                                                         */
+/* ------------------------------------------------------------------------- */
+
+/* Every search remembered has a key of its own for its answers to be sealed with. */
+EXO_TEST(searchtokens_every_search_has_a_key_of_its_own,
+{
+	QuickDC::SearchTokens tokens;
+
+	const std::string issued = tokens.issue();
+	tokens.remember("srcABCDEFGH");
+
+	const std::string one = tokens.replyKey(issued.c_str());
+	const std::string two = tokens.replyKey("srcABCDEFGH");
+	EXO_ASSERT(QuickDC::SUDP::parseKey(one).has_value());
+	EXO_ASSERT(QuickDC::SUDP::parseKey(two).has_value());
+	EXO_ASSERT(one != two);
+
+	EXO_ASSERT(tokens.replyKey("SOMETHINGELSE").empty());
+	EXO_ASSERT(tokens.replyKey(0).empty());
+	return 1;
+});
+
+/* An answer sealed with a search's key opens, for as long as the search is remembered. */
+EXO_TEST(searchtokens_an_answer_sealed_for_a_search_opens,
+{
+	QuickDC::SearchTokens tokens;
+	tokens.issue();
+	const std::string token = tokens.issue();
+	tokens.issue();
+
+	const std::optional<QuickDC::SUDP::Key> key =
+		QuickDC::SUDP::parseKey(tokens.replyKey(token.c_str()));
+	EXO_ASSERT(key.has_value());
+
+	const std::string message = "URES AAAA FNfile.txt SI100 SL1 TO" + token + "\n";
+	const std::optional<std::string> sealed = QuickDC::SUDP::seal(*key, message);
+	EXO_ASSERT(sealed.has_value());
+
+	const std::optional<std::string> opened = tokens.open(
+		std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(sealed->data()), sealed->size()));
+	EXO_ASSERT(opened && *opened == message);
+
+	/* Forgotten, the search's key goes with it. */
+	tokens.forget();
+	EXO_ASSERT(!tokens.open(
+		std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(sealed->data()), sealed->size())));
+	return 1;
+});
