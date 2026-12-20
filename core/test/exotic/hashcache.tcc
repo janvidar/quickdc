@@ -297,6 +297,51 @@ EXO_TEST(hashcache_a_cached_file_is_answered_from_the_cache_not_hashed_again,
 });
 
 /*
+ * The core names its cache "~/.quickdc/hashdb.cache", unexpanded, and it has to
+ * be read back by that name too: a cache that is written on every shutdown and
+ * never found on start means the whole share is hashed again each time.
+ */
+EXO_TEST(hashcache_a_cache_named_from_home_is_read_back,
+{
+#ifdef _WIN32
+	EXO_SKIP("HOME is not what names the home directory here");
+#else
+	Fixture f;
+	const std::string path = f.file("three.bin", std::string(300000, 'c'));
+
+	const std::string fake = scratch("home");
+	EXO_ASSERT(Samurai::IO::File::mkdir(fake.c_str(), 0700) == 0);
+
+	const char* was = getenv("HOME");
+	const std::string previous = was ? was : "";
+	setenv("HOME", fake.c_str(), 1);
+
+	bool reused = false;
+	{
+		{
+			QuickDC::Hash::Manager mgr("~/hashdb.cache");
+			Listener listener;
+			mgr.addJob(Samurai::IO::File(path), &listener);
+			drain(mgr);
+		}
+
+		QuickDC::Hash::Manager mgr("~/hashdb.cache");
+		Listener listener;
+		mgr.addJob(Samurai::IO::File(path), &listener);
+		reused = listener.hashed == 1 && listener.queued == 0;
+	}
+
+	Samurai::IO::File(fake + "/hashdb.cache").remove();
+	Samurai::IO::File(fake + "/hashdb.cache.new").remove();
+	Samurai::IO::File(fake).remove();
+	if (was) setenv("HOME", previous.c_str(), 1); else unsetenv("HOME");
+
+	EXO_ASSERT(reused);
+	return 1;
+#endif
+});
+
+/*
 	 * The leaves are served to peers out of the cache file itself, so the
 	 * offset the entry remembers has to point at them.
 	 */
