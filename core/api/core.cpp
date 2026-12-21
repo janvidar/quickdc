@@ -843,8 +843,10 @@ QuickDC::Core::Core(const Home& home)
 
 	references = 0;
 
-	const std::string& dir = home.directory;
-	homeDirectory = Samurai::IO::File::resolvePath(dir);
+	/* Expanded once, here: not everything these paths are handed to expands '~'
+	   (std::filesystem does not), and what does not fails quietly. */
+	homeDirectory = Samurai::IO::File::resolvePath(home.directory);
+	const std::string& dir = homeDirectory;
 	Samurai::IO::File::mkdir(dir.c_str(),                     0700);
 	Samurai::IO::File::mkdir((dir + "/hub").c_str(),          0700);
 	Samurai::IO::File::mkdir((dir + "/hub/bbs").c_str(),      0700);

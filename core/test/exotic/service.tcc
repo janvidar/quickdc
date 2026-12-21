@@ -567,6 +567,50 @@ EXO_TEST(service_operator_commands_with_nothing_to_act_on_are_refused,
 	return 1;
 });
 
+/*
+ * A home named from '~', as the client's own is, reaches every part of the core
+ * as the directory it names. The local hub's is where account passwords are kept,
+ * and one left readable by others is closed to them - which only happens if the
+ * hub can find it.
+ */
+EXO_TEST(service_a_home_named_from_tilde_is_found_by_the_local_hub,
+{
+#ifdef WIN32
+	EXO_SKIP("HOME is not where '~' leads on Windows");
+#else
+	std::string scratch = "/tmp/quickdc_tilde_home_XXXXXX";
+	EXO_ASSERT(mkdtemp(scratch.data()) != nullptr);
+
+	const char* was = getenv("HOME");
+	const std::string saved = was ? was : "";
+	setenv("HOME", scratch.c_str(), 1);
+
+	namespace fs = std::filesystem;
+	std::error_code ignored;
+	fs::create_directories(scratch + "/qhome/hub", ignored);
+	fs::permissions(scratch + "/qhome/hub", fs::perms(0755), fs::perm_options::replace, ignored);
+
+	QuickDC::Core::Home where;
+	where.directory = "~/qhome";
+	where.settings["Network"] = {{"Mode", "advanced"}, {"Bind", "127.0.0.1"}, {"Bind6", ""}, {"Port", "0"}};
+
+	fs::perms hub = fs::perms::unknown;
+	std::string resolved;
+	{
+		QuickDC::Core core(where);
+		resolved = core.homeDirectory;
+		hub = fs::status(scratch + "/qhome/hub", ignored).permissions() & fs::perms::all;
+	}
+
+	if (was) setenv("HOME", saved.c_str(), 1); else unsetenv("HOME");
+	fs::remove_all(scratch, ignored);
+
+	EXO_ASSERT(resolved == scratch + "/qhome");
+	EXO_ASSERT(hub == fs::perms::owner_all);
+	return 1;
+#endif
+});
+
 /* A core of its own home, on a port the system picks, administering the hub it runs. */
 EXO_TEST(service_the_local_hub_is_administered_through_commands,
 {
