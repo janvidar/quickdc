@@ -4308,6 +4308,42 @@ EXO_TEST(hubsession_a_search_in_the_clear_carries_no_key,
 	return 1;
 });
 
+/* A size limit goes out with the size it limits to: a bare GE is no limit at all to whoever reads it. */
+EXO_TEST(hubsession_a_search_by_size_names_the_size,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready);
+	EXO_ASSERT(s.login());
+
+	const struct { QuickDC::Share::SearchRequest::SizePolicy policy; const char* field; } cases[] = {
+		{ QuickDC::Share::SearchRequest::SizeMin,   "GE" },
+		{ QuickDC::Share::SearchRequest::SizeMax,   "LE" },
+		{ QuickDC::Share::SearchRequest::SizeExact, "EQ" },
+	};
+
+	for (const auto& c : cases)
+	{
+		s.hub.drain();
+		s.hub.received.clear();
+
+		QuickDC::Share::SearchRequest request(c.policy, 734003200, 0, 0, 0);
+		request.addInclusion("debian");
+		s.session->sendSearchRequest(&request);
+
+		std::string line;
+		EXO_ASSERT(s.hub.nextLine(line));
+		EXO_ASSERT(line.compare(0, 5, "BSCH ") == 0);
+		EXO_ASSERT(infField(line, "AN") == "debian");
+		if (infField(line, c.field) != "734003200")
+		{
+			const std::string why = std::string(c.field) + " went out as \"" + line + "\"";
+			EXO_FAIL(why.c_str());
+		}
+	}
+	return 1;
+});
+
 EXO_TEST(hubsession_sudp_is_claimed,
 {
 	Session s;

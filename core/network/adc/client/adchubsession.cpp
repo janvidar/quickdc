@@ -1350,15 +1350,15 @@ void ADC::HubSession::sendSearchRequest(QuickDC::Share::SearchRequest* request)
 		switch (request->getSizePolicy())
 		{
 			case QuickDC::Share::SearchRequest::SizeMin:
-				cmd->addArgument("GE");
+				cmd->addArgument("GE", std::to_string(request->getSize()));
 				break;
 
 			case QuickDC::Share::SearchRequest::SizeMax:
-				cmd->addArgument("LE");
+				cmd->addArgument("LE", std::to_string(request->getSize()));
 				break;
 
 			case QuickDC::Share::SearchRequest::SizeExact:
-				cmd->addArgument("EQ");
+				cmd->addArgument("EQ", std::to_string(request->getSize()));
 				break;
 
 			case QuickDC::Share::SearchRequest::SizeAny:
