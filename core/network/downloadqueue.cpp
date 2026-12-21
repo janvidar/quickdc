@@ -1603,7 +1603,7 @@ QuickDC::PendingRequest* QuickDC::QueueManager::lookupRequestBySource(const char
 	return 0;
 }
 
-void QuickDC::QueueManager::onRequestFailed(const char* token)
+void QuickDC::QueueManager::onRequestFailed(const char* token, bool unavailable)
 {
 	PendingRequest* request = lookupRequest(token);
 	if (!request) return;
@@ -1618,7 +1618,11 @@ void QuickDC::QueueManager::onRequestFailed(const char* token)
 
 		if (source)
 		{
-			source->onFailure();
+			if (unavailable)
+				source->onUnavailable();
+			else
+				source->onFailure();
+
 			if (file) file->setSourceActive(source, false);
 		}
 	}

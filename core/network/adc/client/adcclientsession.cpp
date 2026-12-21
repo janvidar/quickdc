@@ -526,9 +526,12 @@ void ADC::ClientSession::onSTA(const char* code, const char* message)
 	 * trying it again - it may simply be out of upload slots.
 	 */
 	/* Also before approval: a peer refusing the token we dialled with ends that request now. */
+	/* Not busy but without the file, which another minute will not change. */
+	const bool unavailable = !strcmp(code + 1, "51");
+
 	QuickDC::QueueManager* queue = getCore().queue;
 	if (queue && !token.empty() && (download_approved || queue->lookupRequest(token.c_str())))
-		queue->onRequestFailed(token.c_str());
+		queue->onRequestFailed(token.c_str(), unavailable);
 
 	socket->disconnect();
 }

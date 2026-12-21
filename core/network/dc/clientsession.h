@@ -178,7 +178,8 @@ class ClientSession :
 		 * Hand an unfinished chunk back to the queue, so that losing a peer
 		 * does not block that part of the file for the rest of the run.
 		 */
-		void abandonDownload();
+		/** @param unavailable the peer said it does not have the file at all. */
+		void abandonDownload(bool unavailable = false);
 
 		/** The canonical URL of the hub this peer was found on, or 0. */
 		const char* hubUrl() const;

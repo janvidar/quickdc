@@ -109,6 +109,11 @@ void QuickDC::FileSource::onFailure()
 	retryCount++;
 }
 
+void QuickDC::FileSource::onUnavailable()
+{
+	retryCount = QUICKDC_SOURCE_MAX_RETRIES + 1;
+}
+
 void QuickDC::FileSource::onAttempt()
 {
 	lastAttempt.reset();

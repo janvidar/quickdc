@@ -5,6 +5,7 @@
 
 #include "quickdc.h"
 #include <algorithm>
+#include <cctype>
 #include <stdio.h>
 #include <memory>
 #include <string>
@@ -141,7 +142,7 @@ bool DC::ClientSession::wantToDownload()
 	return (queue->lookupRequestBySource(hub, remote_nickname.c_str()) != 0);
 }
 
-void DC::ClientSession::abandonDownload()
+void DC::ClientSession::abandonDownload(bool unavailable)
 {
 	if (!download_approved || token.empty()) return;
 
@@ -157,7 +158,7 @@ void DC::ClientSession::abandonDownload()
 	if (!queue->lookupRequest(token.c_str())) return;
 
 	QDBG("Abandoning the download for token '%s'", token.c_str());
-	queue->onRequestFailed(token.c_str());
+	queue->onRequestFailed(token.c_str(), unavailable);
 }
 
 void DC::ClientSession::send(DC::Command* cmd, bool more)
@@ -633,10 +634,17 @@ bool DC::ClientSession::supports(const char* feature)
 void DC::ClientSession::onError(const char* msg)
 {
 	QDBG("Remote error: '%s'", msg);
-	(void) msg;
 
-	/* Typically "File Not Available"; the source cannot serve what we queued. */
-	abandonDownload();
+	/*
+	 * Typically "File Not Available", the only one of these with a meaning of its own:
+	 * the source does not have what we queued, and is given up rather than asked again.
+	 * NMDC has no code for it, only these words.
+	 */
+	std::string said = msg ? msg : "";
+	std::transform(said.begin(), said.end(), said.begin(),
+	               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	const bool unavailable = said.find("file not available") != std::string::npos;
+	abandonDownload(unavailable);
 }
 
 

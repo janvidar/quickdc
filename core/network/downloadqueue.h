@@ -873,8 +873,13 @@ class QueueManager {
 		 */
 		PendingRequest* lookupRequestBySource(const char* hub, const char* cid) const;
 
-		/** The peer let us down; release the chunk and blame the source. */
-		void onRequestFailed(const char* token);
+		/**
+		 * The peer let us down; release the chunk and blame the source.
+		 *
+		 * @param unavailable the peer said it does not have the file, and the
+		 *                    source is given up rather than tried again.
+		 */
+		void onRequestFailed(const char* token, bool unavailable = false);
 
 		/** We got what we asked for. */
 		void onRequestFinished(const char* token);

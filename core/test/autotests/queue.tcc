@@ -304,6 +304,43 @@ EXO_TEST(queue_token_correlation, {
 		&& source->getRetryCount() == 0;
 });
 
+/*
+ * A source that says it does not have the file is given up at once, rather than asked
+ * again every minute until it has said so fifty times; and one that is only busy is not.
+ * Seen with the file again, it is a source again.
+ */
+EXO_TEST(queue_a_source_without_the_file_is_given_up, {
+	if (!queue_test_setup()) return false;
+
+	QuickDC::QueueManager queue;
+	QuickDC::QueueFile* file = queue.add("/tmp/dl/file.bin", QUEUE_TEST_TTH_A, 4194304);
+	QuickDC::FileSource* busy = new QuickDC::FileSource("adc://h:1/BUSY/f");
+	QuickDC::FileSource* without = new QuickDC::FileSource("adc://h:1/WITHOUT/f");
+	file->addSource(busy);
+	file->addSource(without);
+
+	const char* one = queue.createRequest(file, busy);
+	if (!one) return false;
+	std::string busyToken(one);
+	queue.onRequestFailed(busyToken.c_str());
+	if (busy->isExpired()) return false;
+
+	const char* two = queue.createRequest(file, without);
+	if (!two) return false;
+	std::string withoutToken(two);
+	queue.onRequestFailed(withoutToken.c_str(), true);
+
+	if (queue.lookupRequest(withoutToken.c_str()) != 0) return false;
+	if (!without->isExpired()) return false;
+
+	without->touch();
+	if (without->isExpired()) return false;
+
+	without->onUnavailable();
+	file->expireSources();
+	return file->countSources() == 1;
+});
+
 EXO_TEST(queue_removing_a_file_drops_its_requests, {
 	if (!queue_test_setup()) return false;
 

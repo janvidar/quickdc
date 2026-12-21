@@ -137,6 +137,14 @@ class FileSource {
 		 */
 		void onFailure();
 
+		/**
+		 * The source says it does not have the file: not busy, which is worth trying
+		 * again, but an answer, and asking again a minute later would only hear it
+		 * again, fifty times over. Expired at once. Seen with the file again, in a
+		 * search reply, it is a source again - see touch().
+		 */
+		void onUnavailable();
+
 		/** We are about to ask this source for something. */
 		void onAttempt();
 
