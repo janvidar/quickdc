@@ -23,9 +23,15 @@
 #include "network/adc/client/adcclientsession.h"
 #include "network/connectionmanager.h"
 #include "network/downloadqueue.h"
+#include "network/filesource.h"
+#include "network/transfermanager.h"
 #include "network/hubsession.h"
 #include "network/securitymanager.h"
 
+#include "hash/hashjob.h"
+#include "hash/hashmanager.h"
+#include <samurai/crypto/digest/merkletree.h>
+#include <samurai/crypto/digest/tiger.h>
 #include <samurai/io/file.h>
 #include <samurai/io/net/serversocket.h>
 #include <samurai/io/net/socket.h>
@@ -549,6 +555,99 @@ EXO_TEST(clientsession_a_browse_asks_for_the_whole_list,
 });
 
 /* A well formed GET for a type nobody defined is refused, not acted on. */
+/*
+ * A peer that has no leaves for a file still has the file. Refusing the tthl
+ * costs the download its per-chunk checks and nothing else: the file is asked
+ * for on the same connection, and the root still checks it once it is whole.
+ */
+EXO_TEST(clientsession_a_peer_without_leaves_still_serves_the_file,
+{
+	QuickDC::QueueManager* queue = core->queue;
+
+	const std::string bytes(3000, 'q');
+	Samurai::Crypto::Digest::Tiger tiger;
+	Samurai::Crypto::Digest::MerkleTree tree(
+		&tiger, Samurai::Crypto::Digest::DEFAULT_MERKLE_BLOCK_SIZE, QUICKDC_TTH_TREE_LEVELS);
+	tree.update(bytes.data(), bytes.size());
+	char root[128];
+	tree.digest().getFormattedString(Samurai::Crypto::Digest::HashValue::Format::Base32, root, sizeof(root));
+	const std::string tth = root;
+
+	const std::string target = scratch("leafless.bin");
+	QuickDC::QueueFile* qfile = queue->add(target.c_str(), tth.c_str(), bytes.size());
+	EXO_ASSERT(qfile != 0);
+	const std::string part = qfile->getTempFilename();
+	qfile->addSource(new QuickDC::FileSource(("adc://127.0.0.1:1511/" PEER_CID "/TTH:" + tth).c_str()));
+	QuickDC::FileSource* source = qfile->getIdleSource();
+	EXO_ASSERT(source != 0);
+
+	const char* created = queue->createRequest(qfile, source);
+	EXO_ASSERT(created != 0);
+	const std::string token = created;
+
+	bool connected = false, shookHands = false, askedLeaves = false, askedFile = false;
+	bool hungUpEarly = false, finished = false;
+	std::string leavesLine, fileLine;
+	size_t retries = 0;
+
+	{
+		Session s(token.c_str());
+		connected = s.ready;
+		if (connected && (shookHands = s.handshake()))
+		{
+			s.say("CINF ID" PEER_CID);
+			askedLeaves = s.peer.expect("CGET ", leavesLine);
+
+			/* What uhub-seeder and others answer when they keep no leaves. */
+			s.say("CSTA 151 Leaf\\shashes\\snot\\savailable");
+			askedFile = s.peer.expect("CGET ", fileLine);
+			hungUpEarly = s.peer.hungUp;
+			retries = source->getRetryCount();
+
+			if (askedFile)
+			{
+				s.peer.send("CSND file TTH/" + tth + " 0 " + std::to_string(bytes.size()));
+				s.peer.mine->write(bytes.data(), bytes.size());
+
+				/* Whole, the file is hashed and checked against its root before it leaves the queue. */
+				finished = pump([&] {
+					core->transfers->process();
+					core->hash->process();
+					queue->process();
+					return queue->getFileByTTH(tth.c_str()) == 0;
+				});
+			}
+		}
+	}
+
+	std::string landed;
+	{
+		Samurai::IO::File out(target);
+		if (out.open(Samurai::IO::File::Mode::Read))
+		{
+			char buf[8192];
+			ssize_t got;
+			while ((got = out.read(buf, sizeof(buf))) > 0) landed.append(buf, got);
+			out.close();
+		}
+	}
+	Samurai::IO::File(target).remove();
+	Samurai::IO::File(part).remove();
+	if (QuickDC::QueueFile* left = queue->getFileByTTH(tth.c_str())) queue->remove(left);
+
+	if (!connected) EXO_SKIP(CANNOT_CONNECT);
+	EXO_ASSERT(shookHands);
+	EXO_ASSERT(askedLeaves);
+	EXO_ASSERT(leavesLine == "CGET tthl TTH/" + tth + " 0 -1");
+	EXO_ASSERT(askedFile);
+	EXO_ASSERT(fileLine == "CGET file TTH/" + tth + " 0 " + std::to_string(bytes.size()));
+	EXO_ASSERT(!hungUpEarly);
+	EXO_ASSERT_EQ_UINT(retries, 0u);
+	EXO_ASSERT(finished);
+	EXO_ASSERT(landed == bytes);
+	return 1;
+});
+
 EXO_TEST(clientsession_an_unknown_get_type_is_refused,
 {
 	Session s("job1");

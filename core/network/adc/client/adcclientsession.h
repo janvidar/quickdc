@@ -123,6 +123,9 @@ class ClientSession :
 		/** True while the current transfer is leaf hashes rather than file data. */
 		bool fetchingLeaves;
 
+		/* Leaves are asked for once per connection: a peer that refused or sent useless ones would only do so again. */
+		bool leavesAsked;
+
 		/*
 		 * Where this connection writes the leaves it is fetching. Its own, since
 		 * another connection may be fetching the same file's; the first to arrive

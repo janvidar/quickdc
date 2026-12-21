@@ -106,6 +106,7 @@ void ADC::ClientSession::initialize()
 	upload_approved   = false;
 	download_approved = false;
 	fetchingLeaves    = false;
+	leavesAsked       = false;
 	inf_sent          = false;
 	state             = StateNone;
 }
@@ -450,10 +451,11 @@ void ADC::ClientSession::requestNextChunk()
 	 * they are only a few hundred bytes. Going without is not fatal, so a peer
 	 * that refuses is not held against the download.
 	 */
-	if (!qfile->getLeaves() && !qfile->loadLeavesFromDisk())
+	if (!leavesAsked && !qfile->getLeaves() && !qfile->loadLeavesFromDisk())
 	{
 		QDBG("Asking for the leaf hashes of '%s'", qfile->getTTH());
 		fetchingLeaves = true;
+		leavesAsked = true;
 
 		ADC::Command* cmd = new ADC::Command(FOURCC('C','G','E','T'));
 		cmd->addArgument("tthl");
@@ -508,6 +510,15 @@ void ADC::ClientSession::onSTA(const char* code, const char* message)
 
 	/* Severity 0 is informational and says nothing about our request. */
 	if (!code || code[0] == '0') return;
+
+	/* A refused tthl costs the download only its leaves; the root still checks the whole file. */
+	if (code[0] == '1' && fetchingLeaves && download_approved && !transfer)
+	{
+		QDBG("Going on without leaf hashes");
+		fetchingLeaves = false;
+		requestNextChunk();
+		return;
+	}
 
 	/*
 	 * Anything else means we are not getting what we asked for. Hand the chunk
