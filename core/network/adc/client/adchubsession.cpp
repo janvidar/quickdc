@@ -2080,6 +2080,20 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 			}
 		}
 
+		/*
+		 * The hub's own words for a refusal that means nothing more specific here, so a
+		 * user hears them: uhub says "chatting too fast" this way, once, and drops the
+		 * lines after it without a word. Recoverable only, and from the hub only - a
+		 * fatal one ends the session and is reported as that.
+		 */
+		const bool refusal = code[0] == '1' && cmd->getFourcc() == FOURCC('I','S','T','A');
+		const auto reportRefusal = [&]() {
+			if (!refusal) return;
+			const char* command = cmd->getArgument("FC", 2, 2);
+			listener->EventHubRefused(Samurai::Util::Convert::to_int32(&code[1]),
+				mesg ? mesg : "", command ? command : "");
+		};
+
 		switch (Samurai::Util::Convert::to_int32(&code[1]))
 		{
 			case ADC_STATUS_DOMAIN_GENERIC: // Ignored
@@ -2087,6 +2101,7 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 
 			case ADC_CODE_HUB_ERROR:
 				QERR("Generic hub error: '%s'", mesg);
+				reportRefusal();
 				break;
 
 			case ADC_CODE_HUB_FULL:
@@ -2137,10 +2152,12 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 
 			case ADC_CODE_ACCESS_DENIED: /* Specify: 'FC' */
 				QERR("Access denied for given command");
+				reportRefusal();
 				break;
 
 			case ADC_CODE_ACCESS_REGISTERED:
 				QERR("Access restricted to registered users for given command.");
+				reportRefusal();
 				break;
 
 			case ADC_CODE_ACCESS_PID_ERROR:
@@ -2323,6 +2340,7 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 
 			default:
 				QERR("Invalid error code from hub: '%s'. Message=%s", code, mesg);
+				reportRefusal();
 		}
 	}
 	else

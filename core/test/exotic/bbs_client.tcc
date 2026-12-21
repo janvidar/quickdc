@@ -149,6 +149,17 @@ class Listener : public QuickDC::HubListener
 			refusals.push_back(refusal);
 		}
 
+		struct HubRefusal {
+			int code = 0;
+			std::string message;
+			std::string command;
+		};
+
+		std::vector<HubRefusal> hubRefusals;
+
+		void EventHubRefused(int code, const char* message, const char* command) override
+		{ hubRefusals.push_back(HubRefusal{code, message ? message : "", command ? command : ""}); }
+
 		void EventHubRedirect(const char*, uint16_t, const char*, QuickDC::RedirectRefusal) override { }
 		void EventHubAutenticate() override { }
 
@@ -1244,6 +1255,46 @@ EXO_TEST(bbs_client_a_denied_permission_on_a_board_is_a_board_refusal,
 	s.say(std::string("ISTA 1") + std::to_string(ADC_CODE_ACCESS_DENIED)
 		+ " Not\\syours\\sto\\ssay FCMSG");
 	EXO_ASSERT(s.heard([&] { return s.listener.refusals.size() == 1; }));
+	return 1;
+});
+
+/*
+ * The hub's own words for what it would not take, where they mean nothing more specific:
+ * uhub's flood warning is a generic hub error and nothing else, and the chat line it was
+ * about is dropped. A board refusal is reported as that and not again, and another
+ * client's status is not the hub declining anything.
+ */
+EXO_TEST(bbs_client_a_generic_hub_refusal_is_reported_in_the_hubs_words,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready);
+	EXO_ASSERT(s.login());
+
+	s.say("ISTA 110 You\\sare\\schatting\\stoo\\sfast");
+	EXO_ASSERT(s.heard([&] { return s.listener.hubRefusals.size() == 1; }));
+	if (s.listener.hubRefusals.empty()) return 0;
+
+	EXO_ASSERT(s.listener.hubRefusals[0].code == ADC_CODE_HUB_ERROR);
+	EXO_ASSERT(s.listener.hubRefusals[0].message == "You are chatting too fast");
+	EXO_ASSERT(s.listener.hubRefusals[0].command.empty());
+
+	s.say(std::string("ISTA 1") + std::to_string(ADC_CODE_ACCESS_DENIED)
+		+ " Not\\sallowed FCMSG");
+	EXO_ASSERT(s.heard([&] { return s.listener.hubRefusals.size() == 2; }));
+	if (s.listener.hubRefusals.size() < 2) return 0;
+	EXO_ASSERT(s.listener.hubRefusals[1].command == "MSG");
+
+	s.say(std::string("ISTA 1") + std::to_string(ADC_CODE_ACCESS_DENIED)
+		+ " Only\\soperators FCBBP TR" + TTH_A);
+	s.say("BINF BBBB NIalice");
+	s.say("DSTA BBBB AAAA 110 Not\\sthe\\shub");
+	s.say(std::string("ISTA 1") + std::to_string(ADC_CODE_ACCESS_DENIED)
+		+ " Marker FCMSG");
+
+	EXO_ASSERT(s.heard([&] { return s.listener.hubRefusals.size() >= 3; }));
+	EXO_ASSERT(s.listener.hubRefusals.size() == 3);
+	EXO_ASSERT(s.listener.refusals.size() == 1);
 	return 1;
 });
 

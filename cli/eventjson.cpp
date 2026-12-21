@@ -848,6 +848,12 @@ struct Fields {
 		return {"HubSystemError", {{"hub", hub(e.hub)}, {"message", e.message}}};
 	}
 
+	Out operator()(const Ev::HubRefused& e) const
+	{
+		return {"HubRefused", {{"hub", hub(e.hub)}, {"code", e.code},
+		                       {"message", e.message}, {"command", e.command}}};
+	}
+
 	Out operator()(const Ev::HubCertificateChanged& e) const
 	{
 		return {"HubCertificateChanged", {{"hub", hub(e.hub)}, {"keyprint", e.keyprint}, {"address", e.address}}};

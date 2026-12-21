@@ -968,6 +968,14 @@ struct HubDescription { HubHandle hub = 0; std::string description; };
 struct HubSystemError { HubHandle hub = 0; std::string message; };
 
 /**
+ * The hub declined something with a status of no more specific meaning - its generic
+ * error, an access refusal - in its own words. Chat that runs into a flood limit is
+ * refused this way, and nothing else says so: there is no token, and 'command' is the
+ * only hint at what was refused, where the hub gives one.
+ */
+struct HubRefused { HubHandle hub = 0; int code = 0; std::string message; std::string command; };
+
+/**
  * The hub's certificate is not the one remembered from the last session with it,
  * or, where 'address', not the one the hub's address names, and it is not tried
  * again: a new certificate, or someone in the middle, which only the user can tell
@@ -1560,6 +1568,7 @@ struct Event {
 		Events::HubName,
 		Events::HubDescription,
 		Events::HubSystemError,
+		Events::HubRefused,
 		Events::HubCertificateChanged,
 		Events::NetworkChanged,
 		Events::HubAuthenticate,

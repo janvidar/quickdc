@@ -347,6 +347,19 @@ class HubListener
 	{ (void) code; (void) message; (void) board; (void) tth; }
 
 	/**
+	 * The hub declined something this session did, with a status that has no meaning of
+	 * its own here: its generic error, an access refusal, or a code this client does not
+	 * know. A flood limit is said this way - "you are chatting too fast" - and a chat line
+	 * the hub dropped is otherwise dropped without a word.
+	 *
+	 * @param code    the ADC status code, the severity stripped off.
+	 * @param message the hub's own words, remote text bound for a user interface.
+	 * @param command the command it names in 'FC', or empty where it named none.
+	 */
+	virtual void EventHubRefused(int code, const char* message, const char* command)
+	{ (void) code; (void) message; (void) command; }
+
+	/**
 	 * The hub's certificate is not the one remembered from the last session with
 	 * it, or not the one its address names, and the connection was dropped for
 	 * good. Either the hub changed its certificate or someone is in the middle;

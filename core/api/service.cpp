@@ -448,6 +448,11 @@ class QuickDC::Api::Service::HubSession final : public QuickDC::Hub, public Quic
 			if (owner.boards) owner.boards->refused(handle, code, text(board), text(tth));
 		}
 
+		void EventHubRefused(int code, const char* message, const char* command) override
+		{
+			owner.publish(Events::HubRefused{handle, code, text(message), text(command)});
+		}
+
 		void EventSystemError(const char* msg) override
 		{
 			owner.publish(Events::HubSystemError{handle, text(msg)});
