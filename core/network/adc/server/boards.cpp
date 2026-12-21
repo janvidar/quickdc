@@ -793,6 +793,9 @@ void ADC::LocalHub::BoardStore::readConfiguration(QuickDC::Preferences* config)
 	{
 		if (!startsWith(section, BOARD_SECTION_PREFIX)) continue;
 
+		/* Removing every key leaves the group behind, empty: that is a board removed. */
+		if (config->keysIn(section).empty()) continue;
+
 		const std::string name = section.substr(strlen(BOARD_SECTION_PREFIX));
 
 		if (!ADC::isValidBoardName(name))

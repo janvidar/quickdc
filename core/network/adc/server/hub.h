@@ -447,6 +447,9 @@ namespace LocalHub {
 			/** And that a board has ceased to exist, cancelling every subscription. */
 			void announceBoardRemoved(const std::string& board);
 
+			/** Offer BBS0, or take it back, to every session that offered it. */
+			void announceBulletinSupport(bool offered);
+
 			/**
 			* Send one index entry to every session subscribed to its board, and to
 			* 'author' whether it is subscribed or not.

@@ -68,6 +68,10 @@
  *   [Downloads]   Directory
  *   [Local hub]   Enabled, Name, Description, Max users, Max history,
  *                 Max send queue bytes
+ *   [Local hub board NAME] - a bulletin board on that hub, offered under BBS0:
+ *                 Title, Description, Max post size, Max entries, Max entries
+ *                 per author, User / Operator / Admin permissions, Registered
+ *                 only. Applied at once; a group with no keys is no board.
  *   [HTTP server] Enabled
  *
  * A key not in that list can be stored and read back, but nothing in the core

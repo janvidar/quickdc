@@ -1,0 +1,26 @@
+# A hub with no boards when a logged in is offered BBS0 when the first is configured,
+# and has it taken back when the last is removed - by having its keys removed, which
+# is how a front end takes a board away.
+
+preset application Network Mode advanced
+preset application Network Bind 127.0.0.1
+preset application Network Bind6 ""
+preset application Network "Active mode" 1
+@a preset application Network Port ${PORT}
+@c preset application Network Port ${PORT_C}
+@c preset application "Local hub" Enabled 1
+@a preset application User Nickname alice
+@c preset application User Nickname carol
+
+@a open adc://127.0.0.1:${PORT_C} as hub
+@a connect hub
+@a wait HubStatusChanged hub=hub status=LoggedIn timeout=30s
+@a wait BoardsAvailable available=false
+
+@c set application "Local hub board news" Title "News"
+@a wait BoardsAvailable available=true timeout=30s
+@a wait BoardState board=news subscribed=true timeout=30s
+
+@c unset application "Local hub board news" Title
+@a wait BoardState board=news gone=true timeout=30s
+@a wait BoardsAvailable available=false timeout=30s

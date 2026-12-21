@@ -89,6 +89,12 @@ if(QDC_SHELL_TESTS)
                 --quiet ${scripts}/boards.qdc)
     set_tests_properties(cli_boards PROPERTIES TIMEOUT 120)
 
+    add_test(NAME cli_boards_live
+        COMMAND ${QDC_SH} ${scenario} 0 - $<TARGET_FILE:qdc>
+                --core a --core c --free-port PORT --free-port PORT_C
+                --quiet ${scripts}/boards-live.qdc)
+    set_tests_properties(cli_boards_live PROPERTIES TIMEOUT 120)
+
     add_test(NAME cli_history_replay
         COMMAND ${QDC_SH} ${scenario} 0 - $<TARGET_FILE:qdc>
                 --core a --core b --core c --free-port PORT --free-port PORT_B --free-port PORT_C

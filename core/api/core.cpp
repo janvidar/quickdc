@@ -599,7 +599,7 @@ class QuickDC::Core::Automation : public AutomationState, private PreferencesLis
 
 			if (group == "Network" || group == "Setup") networkChanged = true;
 			else if (group == "User") identityChanged = true;
-			else if (group == "Local hub") localHubChanged = true;
+			else if (group == "Local hub" || group.starts_with("Local hub board ")) localHubChanged = true;
 		}
 
 		void measure(const NetworkPlan& plan);

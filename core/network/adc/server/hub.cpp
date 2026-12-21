@@ -240,9 +240,13 @@ void ADC::LocalHub::Hub::readConfiguration() {
 	 * re-read there is nothing left to say it about.
 	 */
 	const std::vector<std::string> before = boards->names();
+	const bool hadBoards = hasBoards();
 
 	config->setGroup("Local hub");
 	boards->readConfiguration(config);
+
+	/* A SUP naming BBS0 comes before the first descriptor, and after the last one. */
+	if (hasBoards() && !hadBoards) announceBulletinSupport(true);
 
 	for (const std::string& board : before) {
 		if (boards->exists(board)) announceBoard(board);
@@ -252,6 +256,8 @@ void ADC::LocalHub::Hub::readConfiguration() {
 	for (const std::string& board : boards->names())
 		if (std::find(before.begin(), before.end(), board) == before.end())
 			announceBoard(board);
+
+	if (hadBoards && !hasBoards()) announceBulletinSupport(false);
 }
 
 void ADC::LocalHub::Hub::closeEveryConnection() {
@@ -1017,6 +1023,32 @@ void ADC::LocalHub::Hub::announceBoard(const std::string& board)
 
 		user->getSubscriptions().noteDescribed(board);
 		sendOwned(writeBoard(described), user);
+	}
+
+	processing = walking;
+}
+
+/*
+ * The hub's SUP was sent once, at login, and said BBS0 only if there were boards
+ * then: a session that logged in to a hub with none is told when the first one is
+ * configured, and one that logged in to a hub with some is told when the last goes.
+ */
+void ADC::LocalHub::Hub::announceBulletinSupport(bool offered)
+{
+	const bool walking = processing;
+	processing = true;
+
+	for (size_t n = 0; n < users.size(); n++) {
+		ADC::LocalHub::User* user = users[n];
+		if (user->state != State_Identify && user->state != State_Verify
+		    && user->state != State_Normal) continue;
+		if (!user->supportsExtension(ADC_EXT_BULLETIN)) continue;
+
+		if (!offered) user->getSubscriptions().clear();
+
+		ADC::Command* sup = new ADC::Command(FOURCC('I','S','U','P'));
+		sup->addArgument(offered ? "AD" : "RM", ADC_EXT_BULLETIN);
+		sendOwned(sup, user);
 	}
 
 	processing = walking;
