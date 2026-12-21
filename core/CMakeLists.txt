@@ -33,6 +33,7 @@ set(QUICKDC_SOURCES
     update/updater.cpp
     update/version.cpp
     network/hubdirectory.cpp
+    network/hubregistration.cpp
     network/hubsession.cpp
     network/hubmanager.cpp
     network/keyprint.cpp

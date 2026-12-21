@@ -49,6 +49,7 @@ set(QUICKDC_EXOTIC_TESTS
     config.tcc
     hublist.tcc
     hubdirectory.tcc
+    hubregistration.tcc
     transfer.tcc
     users.tcc
     adccommand.tcc

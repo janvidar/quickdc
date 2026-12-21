@@ -16,6 +16,7 @@
 #include "share/sharefolders.h"
 #include "config/userlists.h"
 #include "network/hubdirectory.h"
+#include "network/hubregistration.h"
 #include "bbs/boardkeeper.h"
 #include "api/subscription.h"
 #include "update/updater.h"
@@ -258,6 +259,11 @@ class Service : private DropCheckListener, private Share::AttachmentListener,
 		std::map<HubHandle, std::string> remembered;
 		std::unique_ptr<QuickDC::CompletedDownloads> completed;
 		std::unique_ptr<QuickDC::HubDirectory> directory;
+
+		/** The local hub's listing on a public hub list; made when first wanted. */
+		std::unique_ptr<QuickDC::HubListing::Client> listing;
+		/** What it should be doing now, from the settings and what is known of the network. */
+		void reconcileListing();
 		std::unique_ptr<QuickDC::Update::Updater> updater;
 		std::unique_ptr<QuickDC::NetworkWatch> network;
 

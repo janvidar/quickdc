@@ -243,6 +243,22 @@ namespace LocalHub {
 			 * should be shown the rules again.
 			 */
 			bool welcomeSeen(const User* user);
+
+			/**
+			 * PING: the hub's information with who is on it, sent to a pinger -
+			 * a hub list checking the hub - right after its SID, so that it need
+			 * not log in, and be seen by everyone, to learn it.
+			 */
+			void sendPingInfo(User* user);
+
+		public:
+			/**
+			 * Where strangers reach this hub, as it is listed on a public hub list,
+			 * or empty; given to a pinger as HH. See network/hubregistration.h.
+			 */
+			void setAdvertisedAddress(const std::string& address) { advertised = address; }
+
+		private:
 			
 			/**
 			* This method is called when a user connection is dropped,
@@ -531,6 +547,8 @@ namespace LocalHub {
 			 * missed lines no one can now give it, which IHIS says with GP1.
 			 */
 			uint64_t historyFloor = 0;
+
+			std::string advertised;
 	
 			bool processing = false;
 

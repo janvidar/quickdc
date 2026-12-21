@@ -33,6 +33,9 @@
 #include "network/filesource.h"
 #include "network/transfer.h"
 #include "network/keyprint.h"
+#include "network/webproxy.h"
+#include "network/tor.h"
+#include "api/dropverdict.h"
 #include <samurai/io/net/socket.h>
 #include <samurai/io/file.h>
 #include "network/hubmanager.h"
@@ -1305,6 +1308,12 @@ QuickDC::Api::Events::CoreStatus QuickDC::Api::Service::listening() const
 		status.torSocks = core.tor->socks();
 	}
 	if (core.config) status.setUp = !Settings::heldForSetup(*core.config);
+	if (listing)
+	{
+		status.hubListing = HubListing::name(listing->state());
+		status.hubListingAddress = listing->address();
+		status.hubListingMessage = listing->message();
+	}
 	return status;
 }
 
@@ -1317,10 +1326,13 @@ void QuickDC::Api::Service::checkStatus()
 			&& a.onion == b.onion && a.onionPort == b.onionPort && a.onionProblem == b.onionProblem
 			&& a.hubOnion == b.hubOnion && a.hubOnionPort == b.hubOnionPort && a.hubOnionProblem == b.hubOnionProblem
 			&& a.tor == b.tor && a.torProgress == b.torProgress && a.torSummary == b.torSummary
-			&& a.torProblem == b.torProblem && a.torSocks == b.torSocks && a.setUp == b.setUp;
+			&& a.torProblem == b.torProblem && a.torSocks == b.torSocks && a.setUp == b.setUp
+			&& a.hubListing == b.hubListing && a.hubListingAddress == b.hubListingAddress
+			&& a.hubListingMessage == b.hubListingMessage;
 	};
 
 	reconcileLocalJoin();
+	reconcileListing();
 
 	if (statusTold && same(*statusTold, now)) return;
 	statusTold = now;
@@ -1758,6 +1770,71 @@ QuickDC::Api::Events::SessionHubs QuickDC::Api::Service::sessionHubs(uint64_t re
 QuickDC::Api::Events::LocalHubJoin QuickDC::Api::Service::localHubJoin(uint64_t request) const
 {
 	return Events::LocalHubJoin{request, localJoin, localJoin ? localJoinUrl : std::string()};
+}
+
+void QuickDC::Api::Service::reconcileListing()
+{
+	if (!core.config) return;
+	const Preferences& config = *core.config;
+	HubListing::Wanted wanted;
+
+	wanted.on = Settings::read(config, Settings::HubEnabled) && Settings::read(config, Settings::HubListed);
+	if (!wanted.on && !listing) return;
+	if (!listing) listing = std::make_unique<HubListing::Client>(core.loop(), [] { });
+
+	if (wanted.on)
+	{
+		const uint16_t port = core.peerPort();
+		std::string keyprint;
+		if (!QuickDC::Keyprint::ofOwnCertificate(core.loop().tls(), keyprint)) keyprint.clear();
+
+		/* A measured address, where one is fresh and found the port open from outside. */
+		std::string measured;
+		bool reached = false;
+		const time_t now = time(nullptr);
+		for (const bool ipv6 : {false, true})
+		{
+			const DropVerdict known = lastDropVerdict(core, ipv6);
+			if (!known.ran || known.addressOnly || !dropMeasurementIsFresh(known, now)) continue;
+			if (known.tcpReached != DropReach::Reached || known.publicAddress.empty()) continue;
+			if (known.port && known.port != port) continue;
+			measured = known.publicAddress;
+			reached = true;
+			break;
+		}
+
+		const HubListing::Address address = HubListing::address(
+			Settings::read(config, Settings::HubPublicAddress), measured, reached, port, keyprint);
+		wanted.address = address.url;
+
+		std::string why;
+		wanted.server = HubListing::server(Settings::read(config, Settings::HubListServer), why);
+
+		/*
+		 * Tor mode is chosen so that nobody learns where this computer is, and a
+		 * listing is a public statement of exactly that.
+		 */
+		if (torMode(config))
+			wanted.waiting = "in Tor mode the hub is not listed: the listing would say where this computer is";
+		else if (!core.localHub || !core.localHub->enabled || !port)
+			wanted.waiting = "the hub is not running yet";
+		else if (wanted.server.empty())
+			wanted.waiting = why;
+		else if (!address.why.empty())
+			wanted.waiting = address.why;
+		else if (webWaits(config))
+			wanted.waiting = webWaitReason(config);
+		else
+		{
+			wanted.body = HubListing::body(Settings::read(config, Settings::HubName),
+			                               Settings::read(config, Settings::HubDescription), address.url);
+			wanted.proxy = webProxy(config);
+			wanted.unusable = webProxyUnusable(config);
+		}
+	}
+
+	if (core.localHub) core.localHub->setAdvertisedAddress(wanted.on ? wanted.address : std::string());
+	listing->reconcile(wanted, static_cast<uint64_t>(time(nullptr)));
 }
 
 void QuickDC::Api::Service::reconcileLocalJoin()

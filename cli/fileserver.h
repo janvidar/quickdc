@@ -14,8 +14,9 @@ namespace QuickDC::Cli {
 
 /**
  * The files of one directory over plain HTTP on the loopback address, so a
- * script can hand a core something to fetch without the internet: GET only, one
- * connection at a time, each closed after its answer.
+ * script can hand a core something to fetch without the internet: GET, and POST
+ * saved as <path>.posted and answered 202, as a hub list's registration server
+ * does. One connection at a time, each closed after its answer.
  */
 class FileServer {
 	public:
@@ -28,7 +29,7 @@ class FileServer {
 		/** Listening by the time this returns; false, with 'why', where it cannot. */
 		bool start(int port, std::string root, std::string& why);
 
-		/** How many requests were answered with a file. */
+		/** How many requests were answered with a file, or taken as a POST. */
 		int served() const { return files; }
 
 	private:

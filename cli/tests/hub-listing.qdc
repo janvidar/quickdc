@@ -1,0 +1,46 @@
+# Listing the local hub on a public hub list: c's hub is announced to a
+# registration server - the test server here, standing in for one - with its
+# own IINF line, and the server's 202 is taken as accepted. Off until asked
+# for, waiting while there is no address to give, and never in the clear to a
+# server elsewhere.
+
+preset application Network Mode advanced
+preset application Network Bind 127.0.0.1
+preset application Network Bind6 ""
+preset application Network "Active mode" 1
+@c preset application Network Port ${PORT_C}
+@c preset application "Local hub" Enabled 1
+@c preset application "Local hub" Join 0
+@c preset application "Local hub" Name "Listed hub"
+@c preset application "Local hub" Description "For the list"
+# Never the public list's default: every server this test speaks to is its own.
+@c preset application "Local hub" "Hub list" http://127.0.0.1:${WEB}/register
+
+@c serve ${WEB} .
+@c wait CoreStatus localHub=true hubListing=off timeout=30s
+
+# No address known, so nothing to announce yet.
+@c set application "Local hub" Listed 1
+@c wait CoreStatus hubListing=waiting
+
+# Given one: announced, and accepted.
+@c set application "Local hub" "Public address" hub.example.org:4111
+@c wait CoreStatus hubListing=accepted hubListingMessage=accepted timeout=30s
+@c expect-file register.posted contains "IINF CT32 NIListed\\shub DEFor\\sthe\\slist HHadcs://hub.example.org:4111/?kp=SHA256/"
+@c expect-file register.posted contains " APQuickDC VE"
+expect-served ${WEB} 1
+
+# Asked for in plain adc://, without the pin.
+@c set application "Local hub" "Public address" adc://hub.example.org
+@c wait CoreStatus hubListing=accepted hubListingAddress=adc://hub.example.org:${PORT_C} timeout=30s
+@c expect-file register.posted contains " HHadc://hub.example.org:${PORT_C} AP"
+expect-served ${WEB} 2
+
+# A server elsewhere over plain http:// is not sent to.
+@c set application "Local hub" "Hub list" http://hublist.example.org/register
+@c wait CoreStatus hubListing=waiting
+expect-served ${WEB} 2
+
+# Turned off, nothing more.
+@c set application "Local hub" Listed 0
+@c wait CoreStatus hubListing=off

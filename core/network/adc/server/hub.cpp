@@ -369,6 +369,9 @@ void ADC::LocalHub::Hub::onSUP(ADC::Command* cmd) {
 		send(c_sup, user, true);
 		send(c_sid, user, false);
 		user->state = State_Identify;
+
+		/* After its SID, as PING has it, and flushed with it: a pinger waits for it. */
+		if (user->supportsExtension(ADC_EXT_PING)) sendPingInfo(user);
 	}
 }
 
@@ -1679,6 +1682,37 @@ void ADC::LocalHub::Hub::onPublicChat(ADC::LocalHub::User* user, ADC::Command* c
 		history.pop_front();
 	}
 	history.push_back(std::move(said));
+}
+
+void ADC::LocalHub::Hub::sendPingInfo(ADC::LocalHub::User* user) {
+	uint64_t shared = 0;
+	uint64_t files = 0;
+	size_t present = 0;
+	for (const User* other : users) {
+		if (other->state != State_Normal || !other->command_inf) continue;
+		present++;
+		const char* ss = other->command_inf->getArgument("SS", 2);
+		const char* sf = other->command_inf->getArgument("SF", 2);
+		if (ss) shared += strtoull(ss, nullptr, 10);
+		if (sf) files += strtoull(sf, nullptr, 10);
+	}
+
+	const uint64_t now = static_cast<uint64_t>(time(0));
+	const uint64_t started = static_cast<uint64_t>(startup.getInternalData());
+
+	ADC::Command* c_inf = new ADC::Command(FOURCC('I','I','N','F'));
+	c_inf->addArgument("CT", "32");
+	c_inf->addArgument("NI", hubname);
+	c_inf->addArgument("DE", hubdesc);
+	c_inf->addArgument("AP", PRODUCT);
+	c_inf->addArgument("VE", VERSION);
+	if (!advertised.empty()) c_inf->addArgument("HH", advertised);
+	c_inf->addArgument("UC", std::to_string(present));
+	c_inf->addArgument("SS", std::to_string(shared));
+	c_inf->addArgument("SF", std::to_string(files));
+	c_inf->addArgument("MC", std::to_string(maxUsers));
+	c_inf->addArgument("UP", std::to_string(now > started ? now - started : 0));
+	send(c_inf, user);
 }
 
 bool ADC::LocalHub::Hub::welcomeSeen(const ADC::LocalHub::User* user) {

@@ -1452,6 +1452,41 @@ EXO_TEST(adchub_his0_a_newcomer_is_greeted_and_a_long_absence_is_a_gap,
 	return 1;
 });
 
+/*
+ * PING: a pinger is told what the hub is and who is on it right after its SID,
+ * without logging in - with the address it is listed at, where there is one.
+ */
+EXO_TEST(adchub_a_pinger_is_given_the_hubs_information_before_logging_in,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+	s.hub.setAdvertisedAddress("adcs://hub.example.org:4111/?kp=SHA256/X");
+
+	Client someone;
+	EXO_ASSERT(someone.connect(s.port()));
+	EXO_ASSERT(someone.login(makeIdentity(41), "someone", "SS1000 SF10"));
+
+	Client pinger;
+	EXO_ASSERT(pinger.connect(s.port()));
+	pinger.send("HSUP ADBASE ADTIGR ADPING");
+	std::string line;
+	EXO_ASSERT(pinger.waitFor("ISID", line));
+	EXO_ASSERT(pinger.waitFor("IINF", line));
+	EXO_ASSERT(line.find(" CT32") != std::string::npos);
+	EXO_ASSERT(line.find(" HHadcs://hub.example.org:4111/?kp=SHA256/X") != std::string::npos);
+	EXO_ASSERT(line.find(" UC1") != std::string::npos);
+	EXO_ASSERT(line.find(" SS1000") != std::string::npos && line.find(" SF10") != std::string::npos);
+	EXO_ASSERT(line.find(" UP") != std::string::npos && line.find(" MC") != std::string::npos);
+
+	/* And a client that is not a pinger is not sent it before logging in. */
+	Client plain;
+	EXO_ASSERT(plain.connect(s.port()));
+	plain.send("HSUP ADBASE ADTIGR");
+	EXO_ASSERT(plain.waitFor("ISID", line));
+	EXO_ASSERT(!plain.nextLine(line, 300));
+	return 1;
+});
+
 /* Every configured limit is one the hub can work with. */
 EXO_TEST(adchub_a_configured_limit_that_makes_no_sense_is_clamped,
 {

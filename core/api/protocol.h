@@ -1322,6 +1322,17 @@ struct CoreStatus {
 	std::string torSocks;
 	/** False until the person has set the client up (Settings::SetupDone): nothing reaches out till then. */
 	bool setUp = true;
+	/**
+	 * The local hub's listing on a public hub list ([Local hub] Listed): "off",
+	 * "waiting" (for what 'hubListingMessage' says), "registering", "accepted"
+	 * (the list will show it once its pinger has found it), "refused" (the list's
+	 * answer in the message) or "failed" (the list could not be reached; asked
+	 * again within the hour). 'hubListingAddress' is what was or would be
+	 * advertised.
+	 */
+	std::string hubListing = "off";
+	std::string hubListingAddress;
+	std::string hubListingMessage;
 };
 
 struct ConnectionsSnapshot {

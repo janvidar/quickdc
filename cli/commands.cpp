@@ -11,6 +11,7 @@
 #include <charconv>
 #include <cstring>
 #include <filesystem>
+#include <iterator>
 #include <fstream>
 #include <limits>
 #include <optional>
@@ -926,7 +927,21 @@ Step parseExpectFile(const Line& line)
 		};
 	}
 
-	throw ScriptError("'" + how + "' is not same-as, size or missing");
+	if (how == "contains")
+	{
+		return [line, path, what](Session& session) {
+			const std::string where = session.resolve(line, session.expand(path));
+			std::ifstream in(where, std::ios::binary);
+			if (!in) return session.fail(line, "'" + where + "' cannot be read");
+			const std::string held((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+			const std::string wanted = session.expand(what);
+			if (held.find(wanted) == std::string::npos)
+				return session.fail(line, "'" + where + "' does not contain '" + wanted + "': " + held.substr(0, 300));
+			return Outcome::Next;
+		};
+	}
+
+	throw ScriptError("'" + how + "' is not same-as, size, contains or missing");
 }
 
 /* The event a line names and the fields it tests, from 'line.args[0]' on. */
@@ -1415,7 +1430,7 @@ const std::vector<QuickDC::Cli::Verb>& QuickDC::Cli::verbs()
 		{"transfers",  "transfers",                                          parseTransfers},
 		{"priority",   "priority <path> <paused|low|normal|high>",           parsePriority},
 		{"dequeue",    "dequeue <path> [delete-partial]",                    parseDequeue},
-		{"expect-file", "expect-file <path> same-as <path> | size <size> | missing", parseExpectFile},
+		{"expect-file", "expect-file <path> same-as <path> | size <size> | contains <text> | missing", parseExpectFile},
 		{"wait",       "wait <Event> [field=value|field!=value ...] [remember NAME=field ...] [timeout=<N>s|<N>ms]", parseWait, false, false, true},
 		{"expect-no",  "expect-no <Event> [field=value|field!=value ...]",   parseExpectNo, false, false, true},
 		{"status",     "status",                                             parseReport<Cmd::ReportStatus>},

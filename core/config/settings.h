@@ -211,6 +211,19 @@ inline constexpr Number HubIdleTimeout          {"Local hub", "Idle timeout", 90
 inline constexpr Number HubLingerTimeout        {"Local hub", "Linger timeout", 30};
 inline constexpr Flag   HubCheckClaims          {"Local hub", "Check reachability claims", true};
 inline constexpr Text   HubBulletinDirectory    {"Local hub", "Bulletin directory", "~/.quickdc/hub/bbs"};
+/**
+ * Listing the hub on a public hub list (network/hubregistration.h): off unless the
+ * person turns it on, since it publishes where the hub, and so its owner, is.
+ */
+inline constexpr Flag   HubListed               {"Local hub", "Listed", false};
+/** The hub list's registration server; /register where no path is given. */
+inline constexpr Text   HubListServer           {"Local hub", "Hub list", "https://hublist.uhub.org/register"};
+/**
+ * Where strangers reach the hub, as advertised to the hub list: a host name or
+ * address with an optional port, or an adc:// or adcs:// address. Empty for the
+ * public address a reachability check found the port reachable at.
+ */
+inline constexpr Text   HubPublicAddress        {"Local hub", "Public address", ""};
 
 /* [Shares], [Attachments]: the counts; the entries are numbered keys beside them. */
 inline constexpr Number TotalShares             {"Shares", "Total shares", 0};

@@ -7,7 +7,9 @@
 #include "sockets.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -115,13 +117,15 @@ void QuickDC::Cli::FileServer::answer(int client)
 		request.append(buffer, static_cast<size_t>(n));
 	}
 
-	if (request.compare(0, 4, "GET ") != 0)
+	const bool post = request.compare(0, 5, "POST ") == 0;
+	if (!post && request.compare(0, 4, "GET ") != 0)
 	{
 		writeAll(client, response("405 Method Not Allowed", std::string()));
 		return;
 	}
 
-	std::string path = request.substr(4, request.find(' ', 4) - 4);
+	const size_t from = post ? 5 : 4;
+	std::string path = request.substr(from, request.find(' ', from) - from);
 	path = path.substr(0, path.find_first_of("?#"));
 
 	/* The whole URL is what a proxy is asked for, and this plays one: whatever
@@ -134,6 +138,48 @@ void QuickDC::Cli::FileServer::answer(int client)
 	if (path.empty() || path[0] != '/' || path.find("..") != std::string::npos)
 	{
 		writeAll(client, response("400 Bad Request", std::string()));
+		return;
+	}
+
+	/*
+	 * A POST, as a hub list's registration server takes one: the body is written
+	 * to <path>.posted under the directory served, for expect-file to read, and
+	 * answered 202 Accepted.
+	 */
+	if (post)
+	{
+		const size_t head = request.find("\r\n\r\n") + 4;
+		size_t length = 0;
+		std::string lower = request.substr(0, head);
+		std::transform(lower.begin(), lower.end(), lower.begin(),
+		               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		const size_t field = lower.find("\r\ncontent-length:");
+		if (field != std::string::npos) length = std::strtoul(lower.c_str() + field + 17, nullptr, 10);
+		if (length > REQUEST_LIMIT)
+		{
+			writeAll(client, response("413 Payload Too Large", std::string()));
+			return;
+		}
+
+		std::string body = request.substr(head);
+		while (body.size() < length)
+		{
+			if (QuickDC::Cli::waitFor(client, POLLIN, READ_TIMEOUT_MS) <= 0) return;
+			char buffer[1024];
+			const ssize_t n = QuickDC::Cli::receiveSome(client, buffer, sizeof(buffer));
+			if (n < 0 && QuickDC::Cli::interrupted(QuickDC::Cli::socketError())) continue;
+			if (n <= 0) return;
+			body.append(buffer, static_cast<size_t>(n));
+		}
+		body.resize(length);
+
+		std::string name = path.substr(1);
+		std::replace(name.begin(), name.end(), '/', '_');
+		std::ofstream out(root + "/" + name + ".posted", std::ios::binary | std::ios::trunc);
+		out << body;
+		out.close();
+		++files;
+		writeAll(client, response("202 Accepted", "accepted"));
 		return;
 	}
 
