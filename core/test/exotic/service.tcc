@@ -567,6 +567,8 @@ EXO_TEST(service_operator_commands_with_nothing_to_act_on_are_refused,
 	return 1;
 });
 
+/* HOME is not what names the home directory on Windows. */
+#ifndef _WIN32
 /*
  * A home named from '~', as the client's own is, reaches every part of the core
  * as the directory it names. The local hub's is where account passwords are kept,
@@ -575,9 +577,6 @@ EXO_TEST(service_operator_commands_with_nothing_to_act_on_are_refused,
  */
 EXO_TEST(service_a_home_named_from_tilde_is_found_by_the_local_hub,
 {
-#ifdef WIN32
-	EXO_SKIP("HOME is not where '~' leads on Windows");
-#else
 	std::string scratch = "/tmp/quickdc_tilde_home_XXXXXX";
 	EXO_ASSERT(mkdtemp(scratch.data()) != nullptr);
 
@@ -608,8 +607,8 @@ EXO_TEST(service_a_home_named_from_tilde_is_found_by_the_local_hub,
 	EXO_ASSERT(resolved == scratch + "/qhome");
 	EXO_ASSERT(hub == fs::perms::owner_all);
 	return 1;
-#endif
 });
+#endif
 
 /* A core of its own home, on a port the system picks, administering the hub it runs. */
 EXO_TEST(service_the_local_hub_is_administered_through_commands,

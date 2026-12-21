@@ -296,6 +296,8 @@ EXO_TEST(hashcache_a_cached_file_is_answered_from_the_cache_not_hashed_again,
 	return 1;
 });
 
+/* HOME is not what names the home directory on Windows. */
+#ifndef _WIN32
 /*
  * The core names its cache "~/.quickdc/hashdb.cache", unexpanded, and it has to
  * be read back by that name too: a cache that is written on every shutdown and
@@ -303,9 +305,6 @@ EXO_TEST(hashcache_a_cached_file_is_answered_from_the_cache_not_hashed_again,
  */
 EXO_TEST(hashcache_a_cache_named_from_home_is_read_back,
 {
-#ifdef _WIN32
-	EXO_SKIP("HOME is not what names the home directory here");
-#else
 	Fixture f;
 	const std::string path = f.file("three.bin", std::string(300000, 'c'));
 
@@ -338,8 +337,8 @@ EXO_TEST(hashcache_a_cache_named_from_home_is_read_back,
 
 	EXO_ASSERT(reused);
 	return 1;
-#endif
 });
+#endif
 
 /*
 	 * The leaves are served to peers out of the cache file itself, so the
