@@ -408,7 +408,21 @@ bool ADC::CmdMessage::invoke(ADC::Command* cmd) {
 		return true;
 		
 	} else if (cmd->isCommandHubInfo()) {
-		
+
+		/*
+		 * A line of main chat said while this client was away, replayed by a hub
+		 * speaking HIS0 to it. Only there: from a hub that has not announced the
+		 * extension, HI1 is not a word this client was told to read, and the line
+		 * is the hub's own.
+		 */
+		const char* replayed = cmd->getArgument("HI", 2, 1);
+		if (replayed && !strcmp(replayed, "1") && session->supports(ADC_EXT_HISTORY))
+		{
+			session->onReplayedChat(cmd->getArgument("NI", 2, 1), cmd->getArgument("ID", 2, 1),
+			                        msg, action, richText, timestamp);
+			return true;
+		}
+
 		/* hub info message */
 		session->onPublicChat(0, cmd->getArgument(0), action, richText, timestamp);
 		return true;
@@ -644,6 +658,19 @@ bool ADC::CmdBoardEntry::invoke(ADC::Command* cmd) {
 	if (!ADC::readEntry(cmd, entry)) return false;
 
 	session->onBoardEntry(entry);
+	return true;
+}
+
+bool ADC::CmdHistoryEnd::invoke(ADC::Command* cmd) {
+	cmd->setPriority(ADC::Command::Normal);
+
+	if (!session->supports(ADC_EXT_HISTORY)) return true;
+
+	const char* count = cmd->getArgument("CT", 2);
+	const char* gap = cmd->getArgument("GP", 2);
+
+	session->onHistoryEnd(count ? Samurai::Util::Convert::to_uint64(count) : 0,
+	                      gap && !strcmp(gap, "1"));
 	return true;
 }
 

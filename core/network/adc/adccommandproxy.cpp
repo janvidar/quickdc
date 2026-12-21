@@ -55,6 +55,7 @@ ADC::CommandProxy::CommandProxy(std::shared_ptr<Samurai::IO::Net::Socket> socket
 	FOURCC_REG('D','R','N','T', new ADC::CmdRNT(this, session));
 	FOURCC_REG('I','B','B','D', new ADC::CmdBoardDesc(this, session));
 	FOURCC_REG('I','B','B','L', new ADC::CmdBoardEntry(this, session));
+	FOURCC_REG('I','H','I','S', new ADC::CmdHistoryEnd(this, session));
 }
 
 ADC::CommandProxy::CommandProxy(std::shared_ptr<Samurai::IO::Net::Socket> socket, ADC::LocalHub::Hub* hub) : QuickDC::CommandProxy(std::move(socket)), handover(0)

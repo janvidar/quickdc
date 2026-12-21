@@ -214,8 +214,21 @@ bool ADC::LocalHub::SrvHistory::invoke(Command* cmd) {
 		if (hub->history.size() > 1) buffer.append('s');
 		buffer.append(":\n");
 	
-		for (std::deque<char*>::iterator it = hub->history.begin(); it != hub->history.end(); it++) {
-			buffer.append(*it);
+		for (const ADC::LocalHub::Hub::HistoryLine& said : hub->history) {
+			const time_t when = static_cast<time_t>(said.time);
+			char at[8] = { 0, };
+			struct tm local;
+#ifdef _WIN32
+			localtime_s(&local, &when);
+#else
+			localtime_r(&when, &local);
+#endif
+			strftime(at, sizeof(at), "%H:%M", &local);
+
+			const std::string line = said.action
+				? "[" + std::string(at) + "] * " + said.nick + " " + said.text
+				: "[" + std::string(at) + "] <" + said.nick + "> " + said.text;
+			buffer.append(line.c_str());
 			buffer.append('\n');
 		}
 	}

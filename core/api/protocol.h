@@ -238,6 +238,8 @@ struct ChatLine {
 	bool action = false;
 	bool richText = false;
 	bool privateMessage = false;
+	/** Said while this client was away, and replayed by the hub on its return (HIS0). */
+	bool replayed = false;
 };
 
 struct SearchHit {
@@ -1011,6 +1013,13 @@ struct HubRedirect {
 };
 
 struct ChatReceived { HubHandle hub = 0; ChatLine line; };
+
+/**
+ * The hub has replayed what was said in main chat while this client was away
+ * (HIS0), the lines themselves having come as ChatReceived marked 'replayed'.
+ * 'gap' says its history did not reach back far enough to cover all of it.
+ */
+struct HistoryReplayed { HubHandle hub = 0; uint64_t count = 0; bool gap = false; };
 struct HistoryRestored {
 	HubHandle hub = 0;
 	std::string conversation;
@@ -1574,6 +1583,7 @@ struct Event {
 		Events::HubAuthenticate,
 		Events::HubRedirect,
 		Events::ChatReceived,
+		Events::HistoryReplayed,
 		Events::ChatMedia,
 		Events::HistoryRestored,
 		Events::UserJoined,

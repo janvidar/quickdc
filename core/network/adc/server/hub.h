@@ -227,7 +227,22 @@ namespace LocalHub {
 			* This method is called when a user sends a public message.
 			* It can be used to intercept the message, etc.
 			*/
-			void onPublicChat(User* user, const char* line);
+			void onPublicChat(User* user, ADC::Command* cmd, const char* line, uint64_t when);
+
+			/**
+			 * HIS0: what was said since the time the user's first INF named, a line
+			 * per IMSG, and the IHIS that ends it. Only to a session this hub
+			 * announced HIS0 to, once it is in NORMAL.
+			 */
+			void replayHistory(User* user);
+
+			/**
+			 * Whether a user coming back under HIS0 has seen this hub's welcome
+			 * text already: it named a time in its first INF, the message of the
+			 * day has not changed since, and it has not been away so long that it
+			 * should be shown the rules again.
+			 */
+			bool welcomeSeen(const User* user);
 			
 			/**
 			* This method is called when a user connection is dropped,
@@ -497,7 +512,25 @@ namespace LocalHub {
 			std::map<sid_t, User*>         sid_map;
 			std::vector<User*>                users;
 			ServiceMap* services;
-			std::deque<char*> history;
+			/** One line of main chat as it was said, kept to show and to replay. */
+			struct HistoryLine {
+				uint64_t time = 0;
+				std::string nick;
+				std::string cid;
+				std::string text;
+				bool action = false;
+				bool richText = false;
+			};
+
+			std::deque<HistoryLine> history;
+
+			/*
+			 * The time before which the history held is not the whole of what was
+			 * said: when this hub started, or the time of the newest line it has
+			 * since let go. A user who last heard from the hub before it may have
+			 * missed lines no one can now give it, which IHIS says with GP1.
+			 */
+			uint64_t historyFloor = 0;
 	
 			bool processing = false;
 

@@ -81,3 +81,34 @@ bool QuickDC::HubSession::recordChat(const User* user, const char* hubName,
 
 	return core->chat->append(hub->getUrl(), conversation ? conversation : "", line);
 }
+
+bool QuickDC::HubSession::recordReplayed(const char* nick, const char* cid, const char* message,
+                                         bool action, bool richText, uint64_t timestamp)
+{
+	if (!message) return false;
+	if (!hub) return true;
+
+	QuickDC::Core* core = &hub->getCore();
+	if (!core->chat || !core->chat->isUsable() || !hub->getUrl()) return true;
+
+	ChatArchive::Line line;
+	line.time = timestamp ? timestamp : static_cast<uint64_t>(time(0));
+	line.text = message;
+	line.action = action;
+	line.richText = richText;
+	line.nick = nick ? nick : "";
+	line.source = (cid && *cid) ? cid : line.nick;
+
+	return core->chat->append(hub->getUrl(), "", line);
+}
+
+uint64_t QuickDC::HubSession::newestChat() const
+{
+	if (!hub) return 0;
+
+	QuickDC::Core* core = &hub->getCore();
+	if (!core->chat || !core->chat->isUsable() || !hub->getUrl()) return 0;
+
+	const std::vector<ChatArchive::Line> last = core->chat->tail(hub->getUrl(), "", 1);
+	return last.empty() ? 0 : last.back().time;
+}

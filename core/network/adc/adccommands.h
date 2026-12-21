@@ -58,6 +58,9 @@ void addSupportFlags(ADC::Command& command, bool client);
 	ADC_HUB_CMD_CLASS(CmdBoardDesc);
 	ADC_HUB_CMD_CLASS(CmdBoardEntry);
 
+	/* IHIS, which ends a HIS0 replay. */
+	ADC_HUB_CMD_CLASS(CmdHistoryEnd);
+
 	ADC_CLIENT_CMD_CLASS(CCmdSUP);
 	ADC_CLIENT_CMD_CLASS(CCmdINF);
 	ADC_CLIENT_CMD_CLASS(CCmdSTA);

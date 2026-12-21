@@ -186,6 +186,13 @@ class User : public Connection {
 		std::string salt;
 
 		/*
+		 * HIS0: the hub time its first INF said it had read main chat up to, or 0
+		 * where it named none. Taken out of the INF before anyone else is told it,
+		 * and used for the login it arrived with and nothing else.
+		 */
+		uint64_t historySince = 0;
+
+		/*
 		 * A set rather than a list of pointers: hasFeature() is asked once per
 		 * include and exclude term of every feature cast, for every user on the
 		 * hub, and a linear scan over a list the user itself decides the length

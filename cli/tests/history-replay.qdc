@@ -1,0 +1,55 @@
+# HIS0 on c's hub. a comes back - after its connection drops, and after it is
+# started again - and is sent what bob said meanwhile, a line each, marked as
+# replayed and none of them twice; it is not greeted again, and is told how many
+# lines it missed.
+
+preset application Network Mode advanced
+preset application Network Bind 127.0.0.1
+preset application Network Bind6 ""
+preset application Network "Active mode" 1
+@a preset application Network Port ${PORT}
+@b preset application Network Port ${PORT_B}
+@c preset application Network Port ${PORT_C}
+@c preset application "Local hub" Enabled 1
+@c preset application "Local hub" Name Historic
+@a preset application User Nickname alice
+@b preset application User Nickname bob
+
+@b open adc://127.0.0.1:${PORT_C} as hub
+@b connect hub
+@b wait HubStatusChanged hub=hub status=LoggedIn timeout=30s
+
+# A newcomer is greeted, and there is nothing yet to catch up on.
+@a open adc://127.0.0.1:${PORT_C} as hub
+@a connect hub
+@a wait HubStatusChanged hub=hub status=LoggedIn timeout=30s
+@a wait ChatReceived line.fromHub=Historic line.replayed=false
+@a wait HistoryReplayed hub=hub count=0 gap=false
+
+@b chat hub before anyone left
+@a wait ChatReceived line.text="before anyone left" line.replayed=false
+
+# The connection drops; what is said meanwhile is replayed on the way back in.
+@a disconnect hub
+@a wait HubNetStatus hub=hub status=Disconnected timeout=30s
+@b chat hub said while away
+@b chat-md hub a **bold** one
+@b wait ChatReceived line.text="a **bold** one"
+@a connect hub
+@a wait HubStatusChanged hub=hub status=LoggedIn timeout=30s
+@a wait ChatReceived line.text="said while away" line.replayed=true line.from.nick=bob
+@a wait ChatReceived line.text="a **bold** one" line.replayed=true line.richText=true
+@a wait HistoryReplayed hub=hub count=2 gap=false
+@a expect-no ChatReceived line.text="before anyone left" line.replayed=true
+
+# Started again: no welcome, only what it did not have.
+@a restart
+@b chat hub said while restarting
+@b wait ChatReceived line.text="said while restarting"
+@a open adc://127.0.0.1:${PORT_C} as hub
+@a connect hub
+@a wait HubStatusChanged hub=hub status=LoggedIn timeout=30s
+@a wait ChatReceived line.text="said while restarting" line.replayed=true
+@a wait HistoryReplayed hub=hub count=1 gap=false
+@a expect-no ChatReceived line.fromHub=Historic
+@a expect-no ChatReceived line.text="said while away"

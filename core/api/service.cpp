@@ -512,6 +512,28 @@ class QuickDC::Api::Service::HubSession final : public QuickDC::Hub, public Quic
 			if (richText) owner.chatMediaIn(handle, text(getUrl()), sender, text(message));
 		}
 
+		void EventChatReplayed(const char* nick, const char* cid, const char* message,
+		                       bool action, bool richText, uint64_t timestamp) override
+		{
+			ChatLine line;
+			line.hubUrl = text(getUrl());
+			line.from.nick = text(nick);
+			line.from.sourceId = (cid && *cid) ? text(cid) : text(nick);
+			line.text = text(message);
+			line.timestamp = timestamp;
+			line.action = action;
+			line.richText = richText;
+			line.replayed = true;
+			const std::string sender = line.from.sourceId;
+			owner.publish(Events::ChatReceived{handle, std::move(line)});
+			if (richText) owner.chatMediaIn(handle, text(getUrl()), sender, text(message));
+		}
+
+		void EventHistoryReplayed(size_t count, bool gap) override
+		{
+			owner.publish(Events::HistoryReplayed{handle, count, gap});
+		}
+
 		void EventHubMessage(const char* fakeuser, const char* message, bool action,
 		                     bool richText, uint64_t timestamp) override
 		{

@@ -107,6 +107,14 @@ typedef uint32_t sid_t;
  */
 #define ADC_EXT_BULLETIN                "BBS0"
 
+/*
+ * Chat history replay: a client tells the hub in its first INF (HT) how far into
+ * main chat it has read, and the hub sends only what it missed, a line per IMSG
+ * marked HI1, and IHIS to end it. A hub announces it only to a client that offered
+ * it. See ADC-his0-extension.md in the adc-extensions repository.
+ */
+#define ADC_EXT_HISTORY                 "HIS0"
+
 #define ADC_INDEX_FILE                  "files.xml"
 #define ADC_INDEX_FILE_BZ2              "files.xml.bz2"
 

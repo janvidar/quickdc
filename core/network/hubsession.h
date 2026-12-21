@@ -336,6 +336,22 @@ class HubSession {
 		                const char* conversation, bool action, bool richText,
 		                uint64_t timestamp);
 
+		/**
+		 * The same for a line of main chat a hub replayed under HIS0, said by
+		 * somebody named only by the nickname and client ID the hub gives - who may
+		 * have left. Written down under those, which is what the same line carried
+		 * when it arrived live, so a replay of something already held is found.
+		 */
+		bool recordReplayed(const char* nick, const char* cid, const char* message,
+		                    bool action, bool richText, uint64_t timestamp);
+
+		/**
+		 * The time of the newest line of this hub's main chat written down, or 0
+		 * where there is none: what a client tells a hub speaking HIS0 it has read
+		 * up to.
+		 */
+		uint64_t newestChat() const;
+
 	public:
 		/**
 		 * How long this session has been logged in, in seconds, or zero if it

@@ -220,6 +220,22 @@ bool ADC::LocalHub::User::setINF(ADC::Command* cmd, ADC::LocalHub::Hub* hub) {
 	INF_STRIP_ARGUMENT(cmd, "HU");
 	INF_STRIP_ARGUMENT(cmd, "BO");
 	INF_STRIP_ARGUMENT(cmd, "TO");
+
+	/*
+	 * HIS0's HT says when this user last heard from the hub, which is between the
+	 * two of them: kept from the first INF only, and taken out of every INF before
+	 * the hub relays it - this one included, and whether or not HIS0 was agreed.
+	 */
+	if (const char* since = cmd->getArgument("HT", 2)) {
+		if (state == State_Identify && supportsExtension(ADC_EXT_HISTORY)) {
+			const std::string_view value(since);
+			const bool number = !value.empty() && value.size() <= 19
+				&& value.find_first_not_of("0123456789") == std::string_view::npos;
+			const uint64_t at = number ? std::stoull(std::string(value)) : 0;
+			if (at <= static_cast<uint64_t>(time(0))) historySince = at;
+		}
+		cmd->removeArgument("HT", 2);
+	}
 	
 	if (state == State_Normal && command_inf) {
 	

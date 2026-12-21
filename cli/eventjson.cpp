@@ -416,6 +416,7 @@ Value chatLine(const Api::ChatLine& l)
 		{"action", l.action},
 		{"richText", l.richText},
 		{"privateMessage", l.privateMessage},
+		{"replayed", l.replayed},
 	};
 }
 
@@ -874,6 +875,11 @@ struct Fields {
 	Out operator()(const Ev::ChatReceived& e) const
 	{
 		return {"ChatReceived", {{"hub", hub(e.hub)}, {"line", chatLine(e.line)}}};
+	}
+
+	Out operator()(const Ev::HistoryReplayed& e) const
+	{
+		return {"HistoryReplayed", {{"hub", hub(e.hub)}, {"count", e.count}, {"gap", e.gap}}};
 	}
 
 	Out operator()(const Ev::ChatMedia& e) const

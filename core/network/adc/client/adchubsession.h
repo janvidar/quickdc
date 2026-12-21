@@ -215,6 +215,18 @@ class HubSession :
 
 		void onPublicChat(const char* from, const char* message, bool action,
 		                  bool richText, uint64_t timestamp);
+
+		/** A HIS0 replayed line, and the IHIS that ends a replay. */
+		void onReplayedChat(const char* nick, const char* cid, const char* message,
+		                    bool action, bool richText, uint64_t timestamp);
+		void onHistoryEnd(uint64_t count, bool gap);
+
+		/*
+		 * How many replayed lines were news here, which is what is reported at the
+		 * end of a replay rather than the hub's own count: the replay starts at the
+		 * second HT named, and a line from that second may be one already held.
+		 */
+		size_t replayedNews = 0;
 		void onPrivateChat(const char* to, const char* from, const char* message,
 		                   const char* contextID, bool action, bool richText,
 		                   uint64_t timestamp);

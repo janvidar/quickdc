@@ -197,6 +197,29 @@ class HubListener
 	 */
 	virtual void EventHubMessage(const char* fakeuser, const char* message,
 	                             bool action, bool richText, uint64_t timestamp) = 0;
+
+	/**
+	 * A line of main chat said while this client was away, which the hub replayed
+	 * under HIS0. Reported only where it was not already written down.
+	 *
+	 * @param nick the speaker's nickname when it was said, as the hub tells it -
+	 *             the hub's account, and not proof of who said it.
+	 * @param cid  the speaker's client ID where the hub gave one, or empty.
+	 */
+	virtual void EventChatReplayed(const char* nick, const char* cid, const char* message,
+	                               bool action, bool richText, uint64_t timestamp)
+	{ (void) nick; (void) cid; (void) message; (void) action; (void) richText; (void) timestamp; }
+
+	/**
+	 * The hub has finished replaying what was said while this client was away.
+	 *
+	 * @param count how many lines it replayed.
+	 * @param gap   its history did not reach back to when this client last heard
+	 *              from it, so something may have been said that no one can now
+	 *              give it.
+	 */
+	virtual void EventHistoryReplayed(size_t count, bool gap)
+	{ (void) count; (void) gap; }
 	
 	/**
 	* A user joined the hub. At this point, we don't have any user 

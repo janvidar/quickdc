@@ -385,6 +385,9 @@ void ADC::HubSession::EventConnected(const Samurai::IO::Net::Socket*)
 		 * displays, which is the whole of what this promises.
 		 */
 		cmd->addArgument("AD", ADC_EXT_BULLETIN);
+
+		/* Likewise HIS0, which a hub announces back only to a client that offered it. */
+		cmd->addArgument("AD", ADC_EXT_HISTORY);
 		send(cmd);
 
 		listener->EventNetStatus(QuickDC::HubListener::NetConnected);
@@ -574,6 +577,7 @@ void ADC::HubSession::EventTLSConnected(const Samurai::IO::Net::Socket*)
 		   is offered the same set as a plain one, encryption having nothing to do
 		   with whether a client reads bulletins. */
 		cmd->addArgument("AD", ADC_EXT_BULLETIN);
+		cmd->addArgument("AD", ADC_EXT_HISTORY);
 		send(cmd);
 		listener->EventNetStatus(QuickDC::HubListener::NetConnected);
 	} else {
@@ -1319,6 +1323,17 @@ void ADC::HubSession::sendClientInfo()
 	ADC::Command* cmd = new ADC::Command(FOURCC('B','I','N','F'), localSid());
 	for (const ADC::InfField* field : changed)
 		cmd->addArgument(field->first.c_str(), field->second);
+
+	/*
+	 * HIS0: in the first INF only, and only to a hub that announced it, how far into
+	 * its main chat this client has read - so a hub that keeps history sends only
+	 * what was missed and leaves out welcome text already seen. Never in an INF
+	 * after the first, which the hub relays, and never to a hub that did not undertake
+	 * to keep it from everyone else.
+	 */
+	if (announcedInfo.empty() && supports(ADC_EXT_HISTORY))
+		if (const uint64_t read = newestChat())
+			cmd->addArgument("HT", std::to_string(read));
 
 	announcedInfo = std::move(fields);
 	send(cmd);
@@ -2370,6 +2385,29 @@ void ADC::HubSession::onPublicChat(const char* from, const char* message, bool a
 		if (recordChat(0, hubname.c_str(), message, 0, action, richText, timestamp))
 			listener->EventHubMessage(hubname.c_str(), message, action, richText, timestamp);
 	}
+}
+
+
+void ADC::HubSession::onReplayedChat(const char* nick, const char* cid, const char* message,
+                                     bool action, bool richText, uint64_t timestamp)
+{
+	if (!message) return;
+
+	/* As a live line is: not reported again where it is already held, which is
+	   what the line in the second HT names looks like. */
+	if (recordReplayed(nick, cid, message, action, richText, timestamp))
+	{
+		replayedNews++;
+		listener->EventChatReplayed(nick ? nick : "", cid ? cid : "", message, action,
+		                            richText, timestamp);
+	}
+}
+
+void ADC::HubSession::onHistoryEnd(uint64_t count, bool gap)
+{
+	(void) count;
+	listener->EventHistoryReplayed(replayedNews, gap);
+	replayedNews = 0;
 }
 
 

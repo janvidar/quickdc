@@ -98,6 +98,7 @@ ADC::LocalHub::Hub::Hub(Samurai::EventLoop& loop_, QuickDC::Preferences& config_
 	, startup(time(0))
 {
 	welcome    = "This hub is running " PRODUCT " " VERSION " on " SYSTEM "/" CPU;
+	historyFloor = static_cast<uint64_t>(time(0));
 	hubname    = 0;
 	hubdesc    = 0;
 
@@ -182,12 +183,6 @@ ADC::LocalHub::Hub::~Hub() {
 		delete user;
 	}
 
-	while (history.size()) {
-		char* remove = history.front();
-		history.pop_front();
-		free(remove);
-	}
-	
 	free(hubname);
 	free(hubdesc);
 }
@@ -360,6 +355,15 @@ void ADC::LocalHub::Hub::onSUP(ADC::Command* cmd) {
 		if (hasBoards() && c_sup->haveArgument("AD" ADC_HASH_TIGER, 6))
 			c_sup->addArgument("AD", ADC_EXT_BULLETIN);
 
+		/*
+		 * HIS0, and only to a session that offered it: what this hub does under it
+		 * - leave out welcome text already seen, replay a line per message - is
+		 * only for a client that asked for it, and everyone else is greeted as
+		 * before.
+		 */
+		if (user->supportsExtension(ADC_EXT_HISTORY))
+			c_sup->addArgument("AD", ADC_EXT_HISTORY);
+
 		ADC::Command* c_sid = new ADC::Command(FOURCC('I','S','I','D'));
 		c_sid->addArgument(ADC::SID::toString(user->sid));
 		send(c_sup, user, true);
@@ -446,6 +450,10 @@ void ADC::LocalHub::Hub::admit(ADC::LocalHub::User* user) {
 		 */
 		sendBoardDescriptors(user);
 
+		/* And what was said while it was away, now that it is in NORMAL. */
+		if (user->supportsExtension(ADC_EXT_HISTORY))
+			replayHistory(user);
+
 		// FIXME: If hub is full and an operator/admin was accepted here. Kick some unsuspecting user!
 	}
 }
@@ -479,7 +487,18 @@ void ADC::LocalHub::Hub::onMSG(ADC::Command* cmd) {
 			if (line[0] == ADC_HUB_SERVICE_PREFIX)
 				services->invoke(cmd);
 			else {
-				onPublicChat(user, line);
+				/*
+				 * Stamped with the time the hub relayed it, which HIS0 asks of every
+				 * line of main chat: it is what a returning client names in HT, on
+				 * the hub's clock rather than its own. A stamp the sender put there
+				 * is the sender's word, and is replaced. Written down under the same
+				 * time, so that a replay of the line matches what the client held.
+				 */
+				const uint64_t now = static_cast<uint64_t>(time(0));
+				while (cmd->haveArgument("TS", 2, 1)) cmd->removeArgument("TS", 2, 1);
+				cmd->addArgument("TS", std::to_string(now));
+
+				onPublicChat(user, cmd, line, now);
 				send(cmd);
 			}
 		}
@@ -1570,6 +1589,9 @@ void ADC::LocalHub::Hub::onBBP(ADC::Command* cmd) {
 void ADC::LocalHub::Hub::onWelcome(ADC::LocalHub::User* user) {
 	QHUB("%s: User logged in: '%s'", ADC::SID::toString(user->sid), user->nick);
 
+	/* Nothing a user coming straight back has already been shown. */
+	if (welcomeSeen(user)) return;
+
 	/* Send the welcome message */
 	ADC::Command* c_msg = new ADC::Command(FOURCC('I','M','S','G'));
 	c_msg->addArgument(welcome);
@@ -1626,7 +1648,8 @@ void ADC::LocalHub::Hub::onQuit(ADC::LocalHub::User* user, const char* msg) {
 	delete user;
 }
 
-void ADC::LocalHub::Hub::onPublicChat(ADC::LocalHub::User* user, const char* line) {
+void ADC::LocalHub::Hub::onPublicChat(ADC::LocalHub::User* user, ADC::Command* cmd,
+                                      const char* line, uint64_t when) {
 	/* A user in State_Normal has sent its INF and so has a nick, but a service
 	   or a caller reaching here another way need not have. */
 	if (!line || !user->nick) return;
@@ -1634,20 +1657,81 @@ void ADC::LocalHub::Hub::onPublicChat(ADC::LocalHub::User* user, const char* lin
 	/* Configured to keep none means nothing is recorded. Read the other way -
 	   as a ring that never rotates - it is the chat log growing for as long as
 	   the hub runs. */
-	if (!maxHistory) return;
-
-	Samurai::TimeStamp timestamp_obj;
-	const std::string timestamp = timestamp_obj.getTime("%H:%M");
-	const size_t chat_size = strlen(line) + timestamp.size() + strlen(user->nick) + 9;
-	char* chat = static_cast<char*>(malloc(chat_size));
-	snprintf(chat, chat_size, "[%s] <%s> %s", timestamp.c_str(), user->nick, line);
-
-	if (history.size() >= maxHistory) {
-		char* remove = history.front();
-		history.pop_front();
-		free(remove);
+	if (!maxHistory) {
+		historyFloor = when;
+		return;
 	}
-	history.push_back(chat);
+
+	HistoryLine said;
+	said.time = when;
+	said.nick = user->nick;
+	said.cid = user->cid ? user->cid : "";
+	said.text = line;
+
+	/* What the line was, so that a replay of it is the same line: a /me, markdown. */
+	const char* me = cmd->getArgument("ME", 2, 1);
+	const char* rt = cmd->getArgument("RT", 2, 1);
+	said.action = me && !strcmp(me, "1");
+	said.richText = rt && !strcmp(rt, "1");
+
+	while (history.size() >= maxHistory) {
+		historyFloor = history.front().time;
+		history.pop_front();
+	}
+	history.push_back(std::move(said));
+}
+
+bool ADC::LocalHub::Hub::welcomeSeen(const ADC::LocalHub::User* user) {
+	if (!user->historySince || !user->supportsExtension(ADC_EXT_HISTORY)) return false;
+
+	/* Away for a week, and the rules are worth showing again. */
+	constexpr uint64_t WELCOME_AGAIN = 7 * 24 * 60 * 60;
+	const uint64_t now = static_cast<uint64_t>(time(0));
+	if (now - user->historySince > WELCOME_AGAIN) return false;
+
+	/* A message of the day changed since it was last here is news. */
+	Samurai::IO::File motd(directory() + "/motd");
+	if (motd.exists()) {
+		const time_t changed = motd.getTimeModified().getInternalData();
+		if (changed > 0 && static_cast<uint64_t>(changed) >= user->historySince) return false;
+	}
+
+	return true;
+}
+
+void ADC::LocalHub::Hub::replayHistory(ADC::LocalHub::User* user) {
+	const uint64_t since = user->historySince;
+
+	/*
+	 * From the time named on, the second itself included - a line said in it may
+	 * not have reached the client before it left, and one that did is recognised
+	 * by it. With no time named, a newcomer, everything held.
+	 */
+	uint64_t count = 0;
+	for (const HistoryLine& said : history) {
+		if (since && said.time < since) continue;
+
+		ADC::Command* msg = new ADC::Command(FOURCC('I','M','S','G'));
+		msg->addArgument(said.text.c_str());
+		msg->addArgument("TS", std::to_string(said.time));
+		msg->addArgument("NI", said.nick);
+		if (!said.cid.empty()) msg->addArgument("ID", said.cid);
+		if (said.action) msg->addArgument("ME", "1");
+
+		/* This hub announces RTF0 to everyone, so a rich line is replayed as one. */
+		if (said.richText) msg->addArgument("RT", "1");
+		msg->addArgument("HI", "1");
+		send(msg, user, true);
+		count++;
+	}
+
+	ADC::Command* end = new ADC::Command(FOURCC('I','H','I','S'));
+	end->addArgument("CT", std::to_string(count));
+	if (since && since < historyFloor) end->addArgument("GP", "1");
+	send(end, user);
+
+	/* What it named is for this login and nothing after it. */
+	user->historySince = 0;
 }
 
 void ADC::LocalHub::Hub::send(ADC::Command* cmd, User* user, bool more) {

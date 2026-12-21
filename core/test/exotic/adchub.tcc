@@ -335,9 +335,10 @@ class Client : public Samurai::IO::Net::SocketEventHandler
 		 * INF - which the hub echoes back to everyone, this client included, and
 		 * that echo is what says it is on.
 		 */
-		bool login(const Identity& id, const char* nick, const char* extra = 0)
+		bool login(const Identity& id, const char* nick, const char* extra = 0,
+		           const char* sup = "HSUP ADBASE ADTIGR")
 		{
-			send("HSUP ADBASE ADTIGR");
+			send(sup);
 
 			std::string line;
 			if (!waitFor("ISID", line)) return false;
@@ -1281,12 +1282,15 @@ EXO_TEST(adchub_the_chat_history_keeps_what_it_is_configured_to,
 
 	ADC::LocalHub::User* user = s.hub.users[0];
 
+	ADC::Command said(FOURCC('B','M','S','G'), "AAAB", 0);
+	said.addArgument("something");
+
 	/* A message with nothing in it is not one. */
-	s.hub.onPublicChat(user, 0);
+	s.hub.onPublicChat(user, &said, 0, 1);
 	EXO_ASSERT(s.hub.history.empty());
 
 	s.hub.maxHistory = 3;
-	for (int n = 0; n < 20; n++) s.hub.onPublicChat(user, "something");
+	for (int n = 0; n < 20; n++) s.hub.onPublicChat(user, &said, "something", 1);
 	EXO_ASSERT(s.hub.history.size() == 3);
 
 	/*
@@ -1294,16 +1298,157 @@ EXO_TEST(adchub_the_chat_history_keeps_what_it_is_configured_to,
 	 * rotation test compares against 0 minus one - the log grows for as long as
 	 * the hub runs.
 	 */
-	while (s.hub.history.size())
-	{
-		char* remove = s.hub.history.front();
-		s.hub.history.pop_front();
-		free(remove);
-	}
+	s.hub.history.clear();
 
 	s.hub.maxHistory = 0;
-	for (int n = 0; n < 20; n++) s.hub.onPublicChat(user, "something");
+	for (int n = 0; n < 20; n++) s.hub.onPublicChat(user, &said, "something", 1);
 	EXO_ASSERT(s.hub.history.empty());
+	return 1;
+});
+
+/*
+ * HIS0: a client that offers it is answered with it, and one that does not is not;
+ * the time it names in its INF is told to nobody else.
+ */
+EXO_TEST(adchub_his0_is_announced_to_a_client_that_offered_it_and_its_time_kept_private,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+
+	Client plain;
+	EXO_ASSERT(plain.connect(s.port()));
+	EXO_ASSERT(plain.login(makeIdentity(31), "plain", "HT1"));
+	EXO_ASSERT(plain.sawLine({"ISUP"}));
+	EXO_ASSERT(!plain.sawLine({"ISUP", "ADHIS0"}));
+	EXO_ASSERT(!plain.sawLine({"IHIS"}));
+
+	/* Not agreed, so not read: but taken out of the INF all the same. */
+	EXO_ASSERT(!plain.sawLine({"BINF", "HT1"}));
+
+	Client back;
+	EXO_ASSERT(back.connect(s.port()));
+	EXO_ASSERT(back.login(makeIdentity(32), "back", "HT1797855301", "HSUP ADBASE ADTIGR ADHIS0"));
+	EXO_ASSERT(back.sawLine({"ISUP", "ADHIS0"}));
+
+	std::string line;
+	for (int n = 0; n < 10 && !plain.sawLine({"BINF", "NIback"}); n++) plain.nextLine(line, 200);
+	EXO_ASSERT(plain.sawLine({"BINF", "NIback"}));
+	EXO_ASSERT(!plain.sawLine({"BINF", "HT1797855301"}));
+	return 1;
+});
+
+/*
+ * Main chat goes out stamped with the time the hub relayed it, on the hub's clock,
+ * whatever stamp the sender put there; and it is kept under that time with the
+ * flags it had.
+ */
+EXO_TEST(adchub_main_chat_is_stamped_and_kept_as_it_was_said,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+
+	Client talker;
+	EXO_ASSERT(talker.connect(s.port()));
+	EXO_ASSERT(talker.login(makeIdentity(33), "talker"));
+
+	const uint64_t before = static_cast<uint64_t>(time(0));
+	talker.send("BMSG " + talker.sid + " **bold** RT1 TS1");
+	talker.send("BMSG " + talker.sid + " waves ME1");
+
+	std::string line;
+	EXO_ASSERT(talker.waitFor("BMSG", line));
+	EXO_ASSERT(line.find(" TS1 ") == std::string::npos && line.find(" TS1\n") == std::string::npos);
+	EXO_ASSERT(line.find(" TS") != std::string::npos);
+	EXO_ASSERT(s.hub.history.size() >= 1);
+	EXO_ASSERT(talker.waitFor("BMSG", line));
+
+	const auto& kept = s.hub.history;
+	EXO_ASSERT(kept.size() == 2);
+	EXO_ASSERT(kept[0].text == "**bold**" && kept[0].richText && !kept[0].action);
+	EXO_ASSERT(kept[1].text == "waves" && kept[1].action && !kept[1].richText);
+	EXO_ASSERT(kept[0].nick == "talker" && kept[0].cid == makeIdentity(33).cid);
+	EXO_ASSERT(kept[0].time >= before && line.find("TS" + std::to_string(kept[1].time)) != std::string::npos);
+	return 1;
+});
+
+namespace {
+
+/* A line of history said 'ago' seconds before now. */
+ADC::LocalHub::Hub::HistoryLine said(uint64_t ago, const char* nick, const char* text,
+                                     bool rich = false, bool action = false)
+{
+	ADC::LocalHub::Hub::HistoryLine line;
+	line.time = static_cast<uint64_t>(time(0)) - ago;
+	line.nick = nick;
+	line.cid = "CIDOF" + std::string(nick);
+	line.text = text;
+	line.richText = rich;
+	line.action = action;
+	return line;
+}
+
+}
+
+/*
+ * Coming back a moment after leaving: no welcome, and only what was said since,
+ * a line per message with who said it and what it was, then IHIS.
+ */
+EXO_TEST(adchub_his0_a_client_coming_back_is_sent_what_it_missed_and_no_welcome,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+	s.hub.historyFloor = static_cast<uint64_t>(time(0)) - 1000;
+
+	s.hub.history.push_back(said(300, "alice", "seen already"));
+	s.hub.history.push_back(said(100, "alice", "Is anyone around?"));
+	s.hub.history.push_back(said(90, "bob", "A **bold** answer", true));
+	s.hub.history.push_back(said(80, "alice", "waves", false, true));
+
+	const std::string since = std::to_string(s.hub.history[1].time);
+
+	Client back;
+	EXO_ASSERT(back.connect(s.port()));
+	EXO_ASSERT(back.login(makeIdentity(34), "back", ("HT" + since).c_str(), "HSUP ADBASE ADTIGR ADHIS0"));
+
+	std::string end;
+	EXO_ASSERT(back.waitFor("IHIS", end));
+	EXO_ASSERT(end == "IHIS CT3");
+
+	EXO_ASSERT(!back.sawLine({"IMSG", "This\\shub\\sis\\srunning"}));
+	EXO_ASSERT(!back.sawLine({"IMSG", "seen\\salready"}));
+	EXO_ASSERT(back.sawLine({"IMSG Is\\sanyone\\saround? TS" + since, "NIalice", "IDCIDOFalice", "HI1"}));
+	EXO_ASSERT(back.sawLine({"IMSG A\\s**bold**\\sanswer", "NIbob", "RT1", "HI1"}));
+	EXO_ASSERT(back.sawLine({"IMSG waves", "NIalice", "ME1", "HI1"}));
+	EXO_ASSERT(!back.sawLine({"IMSG Is\\sanyone", "RT1"}));
+	return 1;
+});
+
+/*
+ * A newcomer that speaks HIS0 is greeted as one, and is sent what the hub holds;
+ * one away for longer than the hub remembers is greeted again and told of the gap.
+ */
+EXO_TEST(adchub_his0_a_newcomer_is_greeted_and_a_long_absence_is_a_gap,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+	s.hub.historyFloor = static_cast<uint64_t>(time(0)) - 1000;
+	s.hub.history.push_back(said(100, "alice", "hello"));
+	s.hub.history.push_back(said(50, "bob", "hi"));
+
+	Client fresh;
+	EXO_ASSERT(fresh.connect(s.port()));
+	EXO_ASSERT(fresh.login(makeIdentity(35), "fresh", 0, "HSUP ADBASE ADTIGR ADHIS0"));
+	std::string end;
+	EXO_ASSERT(fresh.waitFor("IHIS", end));
+	EXO_ASSERT(end == "IHIS CT2");
+	EXO_ASSERT(fresh.sawLine({"IMSG", "This\\shub\\sis\\srunning"}));
+
+	Client away;
+	EXO_ASSERT(away.connect(s.port()));
+	EXO_ASSERT(away.login(makeIdentity(36), "away", "HT1000", "HSUP ADBASE ADTIGR ADHIS0"));
+	EXO_ASSERT(away.waitFor("IHIS", end));
+	EXO_ASSERT(end == "IHIS CT2 GP1");
+	EXO_ASSERT(away.sawLine({"IMSG", "This\\shub\\sis\\srunning"}));
 	return 1;
 });
 
