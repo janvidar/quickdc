@@ -243,6 +243,9 @@ class HubSession :
 		void sendPassword(const char* password) override;
 		void sendPasswordResponse();
 
+		/** Answer the hub's password request with the core's owner key; see QuickDC::Hub::setOwnerKey. */
+		void useOwnerKey(const std::string& key) { password = key; owner = true; }
+
 		void onActiveConnect(const char* from, const char* protocol, uint16_t port, const char* token);
 		void onPassiveConnect(const char* from, const char* protocol, const char* token);
 
@@ -487,6 +490,9 @@ class HubSession :
 		std::string description;
 		std::string email;
 		std::string password;
+
+		/* The password is the owner key: a session within this process, which nothing can listen to. */
+		bool owner = false;
 
 		/* The token the hub sent with its request. The answer is derived from
 		   it, so it has to outlive the request while a password is found. */

@@ -1638,7 +1638,7 @@ bool ADC::HubSession::saltIsUsable(const std::string& salt)
 	 * likes. Said rather than refused: this is the part the user can change, by
 	 * using a hub that offers ADCS.
 	 */
-	if (!secure)
+	if (!secure && !owner)
 	{
 		QERR("Answering a password request over an unencrypted connection to '%s'",
 			address.c_str());

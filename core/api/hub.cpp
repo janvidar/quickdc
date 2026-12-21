@@ -139,7 +139,14 @@ void QuickDC::Hub::open()
 	}
 	else if (scheme == "adc")
 	{
-		session = new ADC::HubSession(this, listener, url, false);
+		ADC::HubSession* adc = new ADC::HubSession(this, listener, url, false);
+
+		/* This machine's own port is the core's own hub: log in as its owner. Only
+		   there, since the answer to a hub's password request can be relayed. */
+		if (!core.localHubOwnerKey.empty() && url->getHost().isLoopback()
+		    && url->getPort() == core.peerPort())
+			adc->useOwnerKey(core.localHubOwnerKey);
+		session = adc;
 	}
 	else
 	{

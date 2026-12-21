@@ -1,6 +1,7 @@
 # A hub with no boards when a logged in is offered BBS0 when the first is configured,
 # and has it taken back when the last is removed - by having its keys removed, which
-# is how a front end takes a board away.
+# is how a front end takes a board away. c, on the hub it runs, is its administrator:
+# on a board where only operators start threads, c may and a may not.
 
 preset application Network Mode advanced
 preset application Network Bind 127.0.0.1
@@ -12,15 +13,26 @@ preset application Network "Active mode" 1
 @a preset application User Nickname alice
 @c preset application User Nickname carol
 
+@c open adc://127.0.0.1:${PORT_C} as hub
+@c connect hub
+@c wait HubStatusChanged hub=hub status=LoggedIn timeout=30s
 @a open adc://127.0.0.1:${PORT_C} as hub
 @a connect hub
 @a wait HubStatusChanged hub=hub status=LoggedIn timeout=30s
 @a wait BoardsAvailable available=false
+@a wait UserUpdated hub=hub user.nick=carol user.op=true
 
-@c set application "Local hub board news" Title "News"
+@c set application "Local hub board news" "User permissions" 13
 @a wait BoardsAvailable available=true timeout=30s
 @a wait BoardState board=news subscribed=true timeout=30s
+@c wait BoardState board=news subscribed=true timeout=30s
 
-@c unset application "Local hub board news" Title
+@a board-post hub news Mine Not an operator.
+@a wait BoardRefused board=news code=25 timeout=30s
+@c board-post hub news Theirs The owner's.
+@c wait PostSubmitted board=news timeout=30s
+@a wait BoardEntries board=news entries.*.subject=Theirs timeout=30s
+
+@c unset application "Local hub board news" "User permissions"
 @a wait BoardState board=news gone=true timeout=30s
 @a wait BoardsAvailable available=false timeout=30s

@@ -34,10 +34,13 @@ preset application Network Bind6 ""
 # The hub vouches for b's rights, and b's own copy says so too.
 @c wait UserUpdated hub=hub user.nick=oper user.op=true
 @b wait UserUpdated hub=hub user.nick=oper user.op=true
-@c wait UserUpdated hub=hub user.nick=alice user.op=false
+# And a, on the hub it runs, is its administrator with no account at all.
+@c wait UserUpdated hub=hub user.nick=alice user.op=true
 @b wait UserUpdated hub=hub user.nick=carol
 @a hub-status
 @a wait LocalHubState users.*.nick=oper users.*.credential=Operator
+@a hub-status
+@a wait LocalHubState users.*.nick=alice users.*.credential=Admin
 
 # Kicked by an operator.
 @b kick hub carol go away

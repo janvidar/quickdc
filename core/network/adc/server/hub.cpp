@@ -386,7 +386,7 @@ void ADC::LocalHub::Hub::onINF(ADC::Command* cmd) {
 	
 	if (user->setINF(cmd, this)) {
 		if (user->state == State_Identify) {
-			if (acl->accountFor(user->cid, user->nick)) askPassword(user);
+			if (isOwner(user) || acl->accountFor(user->cid, user->nick)) askPassword(user);
 			else admit(user);
 		} else {
 			/*
@@ -665,6 +665,19 @@ const char* clientType(ADC::LocalHub::Credentials credentials)
 
 }
 
+void ADC::LocalHub::Hub::setOwner(const std::string& cid, const std::string& key) {
+	ownerCid = cid;
+	ownerKey = key;
+}
+
+bool ADC::LocalHub::Hub::isOwner(const ADC::LocalHub::User* user) const {
+	if (ownerKey.empty() || ownerCid.empty() || !user->cid || ownerCid != user->cid) return false;
+	if (user->viaTor || !user->socket) return false;
+
+	const Samurai::IO::Net::InetAddress* from = user->socket->getAddress();
+	return from && from->isLoopback();
+}
+
 void ADC::LocalHub::Hub::askPassword(ADC::LocalHub::User* user) {
 	unsigned char random[24];
 	if (!Samurai::Util::secureRandom(random, sizeof(random))) {
@@ -686,18 +699,20 @@ void ADC::LocalHub::Hub::onPAS(ADC::Command* cmd) {
 	CHECK_SID_OK();
 	if (user->state != State_Verify) return;
 
-	const ACL::Authorization* account = acl->accountFor(user->cid, user->nick);
+	const bool owner = isOwner(user);
+	const ACL::Authorization* account = owner ? nullptr : acl->accountFor(user->cid, user->nick);
 	const char* given = cmd->getArgument(0);
-	const std::string expected = account ? passwordAnswer(account->password()->getData(), user->salt) : std::string();
+	const std::string expected = owner ? passwordAnswer(ownerKey, user->salt)
+		: account ? passwordAnswer(account->password()->getData(), user->salt) : std::string();
 	user->salt.clear();
 
-	if (!account || !given || !Samurai::Util::constantTimeEquals(expected.c_str(), given)) {
+	if (expected.empty() || !given || !Samurai::Util::constantTimeEquals(expected.c_str(), given)) {
 		QHUB("%s: wrong password for '%s'", ADC::SID::toString(user->sid), user->nick);
 		expire(user, "223", "Invalid password");
 		return;
 	}
 
-	user->credentials = credentialsOf(*account);
+	user->credentials = owner ? Cred_Admin : credentialsOf(*account);
 	user->command_inf->addArgument("CT", clientType(user->credentials));
 	admit(user);
 }

@@ -9,6 +9,8 @@
 #include <samurai/io/net/tlscontext.h>
 #include <samurai/io/net/socketmonitor.h>
 #include <samurai/io/file.h>
+#include <samurai/util/base32.h>
+#include <samurai/util/random.h>
 #include <samurai/messagehandler.h>
 #include <samurai/timer.h>
 #include <samurai/timestamp.h>
@@ -895,6 +897,16 @@ QuickDC::Core::Core(const Home& home)
 	transfers = new TransferManager(eventLoop);
 	applyTransferLimits(*transfers, *config);
 	localHub = new ADC::LocalHub::Hub(eventLoop, *config, dir + "/hub");
+	{
+		unsigned char random[24];
+		if (identity && Samurai::Util::secureRandom(random, sizeof(random))) {
+			char key[Samurai::Util::base32_encode_size(sizeof(random))] = { 0, };
+			Samurai::Util::base32_encode(std::span<const unsigned char>(random, sizeof(random)),
+			                             std::span<char>(key, sizeof(key)));
+			localHubOwnerKey = key;
+			localHub->setOwner(identity->getCID(), localHubOwnerKey);
+		}
+	}
 	queue = new QuickDC::QueueManager(this, (dir + "/queue.xml").c_str(),
 	                                  (dir + "/lists").c_str());
 	chat = new QuickDC::ChatArchive(dir + "/chat");

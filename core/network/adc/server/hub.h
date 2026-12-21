@@ -189,6 +189,19 @@ namespace LocalHub {
 			const ACL::Table& accessList() const { return *acl; }
 
 			/**
+			 * The person running this hub: whoever logs in with this client ID and
+			 * answers the password request with 'key' is its administrator.
+			 *
+			 * The key is the core's own, made afresh each run and never written
+			 * anywhere, so only a session this core opens to its own hub has it.
+			 * The client ID alone would not do: a client sends the PID behind it to
+			 * every hub it joins, so any of those could claim it here. Asked of a
+			 * session over the loopback only, as the core offers the key only
+			 * there, so the owner reaching the hub another way is a user as before.
+			 */
+			void setOwner(const std::string& cid, const std::string& key);
+
+			/**
 			* This method is called when a user has connected to the
 			* hub but not yet logged in properly.
 			*/
@@ -561,6 +574,11 @@ namespace LocalHub {
 
 			/* ACL */
 			ACL::Table* acl;
+
+			std::string ownerCid;
+			std::string ownerKey;
+
+			bool isOwner(const User* user) const;
 
 			/*
 			 * The boards this hub serves and the index it keeps for each of them.
