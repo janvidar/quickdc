@@ -715,8 +715,12 @@ Step parseBoardMarkRead(const Line& line)
 	});
 }
 
-/* A new thread with a subject, or with 'reply' a reply to '$NAME' or a hash. */
-Step parseBoardPost(const Line& line)
+/*
+ * A new thread with a subject, or with 'reply' a reply to '$NAME' or a hash. With
+ * 'rich' the body is markdown and the post says so (RT1), which is what has a reader
+ * show its pictures rather than the text of their links.
+ */
+Step boardPost(const Line& line, bool rich)
 {
 	line.expect(4, std::numeric_limits<size_t>::max());
 	const std::string board = line.args[1];
@@ -736,11 +740,14 @@ Step parseBoardPost(const Line& line)
 	}
 
 	const std::string text = line.rest(body);
-	return onBoardHub(line, line.args[0], [board, parent, subject, text](Session& session, const std::string& url) {
+	return onBoardHub(line, line.args[0], [board, parent, subject, text, rich](Session& session, const std::string& url) {
 		return Api::Command(Cmd::WritePost{
-			session.nextRequest(), url, board, session.expand(parent), subject, session.expand(text), false});
+			session.nextRequest(), url, board, session.expand(parent), subject, session.expand(text), rich});
 	});
 }
+
+Step parseBoardPost(const Line& line) { return boardPost(line, false); }
+Step parseBoardPostMd(const Line& line) { return boardPost(line, true); }
 
 Step parseBoardEntry(const Line& line)
 {
@@ -1397,6 +1404,7 @@ const std::vector<QuickDC::Cli::Verb>& QuickDC::Cli::verbs()
 		{"board-read", "board-read <hub|url> <board> <tth> [fetch]",         parseBoardRead},
 		{"board-mark-read", "board-mark-read <hub|url> <board> [tth]",       parseBoardMarkRead},
 		{"board-post", "board-post <hub|url> <board> <subject>|reply <tth> <body...>", parseBoardPost},
+		{"board-post-md", "board-post-md <hub|url> <board> <subject>|reply <tth> <markdown...>", parseBoardPostMd},
 		{"board-entry", "board-entry <hub|url> <board> <tth>",               parseBoardEntry},
 		{"board-withdraw", "board-withdraw <hub|url> <board> <tth>",         parseBoardWithdraw},
 		{"board-policy", "board-policy <hub|url> <fetch-ahead|serve> <follow|always|never>", parseBoardPolicy},

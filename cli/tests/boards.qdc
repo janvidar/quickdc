@@ -44,8 +44,16 @@ preset application Network "Active mode" 1
 @b board-read hub general $ROOT fetch
 @b wait BoardRead board=general unread=0 read.*=$ROOT
 @b wait PostStatus tth=$ROOT state=Fetching
-@b wait PostStatus tth=$ROOT state=Verified post.subject=Hello post.body="The first post." timeout=30s
+@b wait PostStatus tth=$ROOT state=Verified post.subject=Hello post.body="The first post." post.richText=false timeout=30s
 @b expect-no CompletedDownloads downloads.*.tth=$ROOT
+
+# Written as markdown, a post says so in its header, and its reader sees that it is.
+# By c, so as not to count against what a may still post and withdraw below.
+@c board-post-md hub general reply $ROOT A **bold** answer.
+@c wait PostSubmitted board=general remember MD=tth timeout=30s
+@b wait BoardEntries board=general entries.*.tth=$MD
+@b board-read hub general $MD fetch
+@b wait PostStatus tth=$MD state=Verified post.richText=true post.body="A **bold** answer." timeout=30s
 
 @a board-post hub general reply $ROOT First reply.
 @a wait PostSubmitted board=general remember R1=tth timeout=30s
