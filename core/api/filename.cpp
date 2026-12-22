@@ -64,6 +64,7 @@ std::string QuickDC::safeFileName(std::string_view remote)
 	{
 		if (const size_t skip = bidiControl(remote, n))
 		{
+			name += '_';
 			n += skip - 1;
 			continue;
 		}

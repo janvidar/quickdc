@@ -83,4 +83,9 @@ fi
 mv "$work/shell.json" "$work/feeds/shell/test/$platform.json"
 
 echo "update.sh: $scenario"
+if [ "$scenario" = update.qdc ] && [ "$(uname)" = Linux ]
+then
+	PRIVATE=updates
+	export PRIVATE
+fi
 exec "$tests/scenario.sh" 0 - "$qdc" --free-port HTTP -D FEEDS="$work/feeds" --quiet "$tests/$scenario"

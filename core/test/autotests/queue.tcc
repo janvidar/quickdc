@@ -373,7 +373,7 @@ EXO_TEST(queue_filelists_are_transient, {
 		if (queue.getFilelistRequest("adc://h:1", "SOMECID") != list) return false;
 		if (queue.getFilelistRequest("adc://h:1", "NOBODY") != 0) return false;
 
-		if (!strstr(list->getLocalFilename(), "SOMECID.xml")) return false;
+		if (!strstr(list->getLocalFilename(), "/SOMECID-")) return false;
 		if (!strstr(list->getTempFilename(), QUICKDC_PART_SUFFIX)) return false;
 
 		const char* created = queue.createRequest(list);
@@ -416,7 +416,7 @@ EXO_TEST(queue_refuses_a_filelist_that_would_escape_the_list_directory, {
 	/* And an ordinary nickname is still perfectly askable. */
 	QuickDC::FilelistRequest* list = queue.requestFilelist("dchub://h:411", "alice");
 	if (!list || !list->isValid()) return false;
-	if (!strstr(list->getLocalFilename(), "/alice.xml")) return false;
+	if (!strstr(list->getLocalFilename(), "/alice-")) return false;
 	return queue.countFilelistRequests() == 1;
 });
 

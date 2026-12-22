@@ -2,6 +2,8 @@
 #
 # Run qdc over a home of its own and check how it ends.
 #
+# With PRIVATE set, every directory of that name in the home must be its owner's alone afterwards.
+#
 # Usage: scenario.sh <exit status> <text stderr must hold, !text it must not, or -> <qdc> [arguments...]
 
 set -u
@@ -43,6 +45,16 @@ case "$needle" in
 	fi
 	;;
 esac
+
+if [ -n "${PRIVATE:-}" ]
+then
+	found=$(find "$home" -type d -name "$PRIVATE" -exec ls -ld {} \;)
+	if [ -z "$found" ] || printf '%s\n' "$found" | grep -qv '^drwx------'
+	then
+		echo "$PRIVATE is not private: $found" >&2
+		failed=1
+	fi
+fi
 
 if [ "$failed" -ne 0 ]
 then

@@ -1439,7 +1439,7 @@ struct UpdateReady {
 	std::string path;
 	/** What the feed signed for, which the installer holds its own copy to: bytes, and SHA-256 in lower case hex. */
 	uint64_t size = 0;
-	std::string sha256;
+	std::string sha256{};
 };
 
 struct UpdateFailed {

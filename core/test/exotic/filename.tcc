@@ -39,7 +39,7 @@ EXO_TEST(filename_nothing_in_a_name_is_read_as_something_else,
 	EXO_ASSERT(safeFileName("a\n[Downloads]\r\nb\x7f") == "a [Downloads]  b");
 	EXO_ASSERT(safeFileName(".bashrc") == "bashrc");
 	EXO_ASSERT(safeFileName("evil.exe. .") == "evil.exe");
-	EXO_ASSERT(safeFileName("photo\xE2\x80\xAEgpj.exe") == "photogpj.exe");
+	EXO_ASSERT(safeFileName("photo\xE2\x80\xAEgpj.exe") == "photo_gpj.exe");
 	return 1;
 });
 

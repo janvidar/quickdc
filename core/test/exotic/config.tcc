@@ -15,10 +15,12 @@
  */
 
 #include "quickdc.h"
+#include "api/core.h"
 #include "config/preferences.h"
 
 #include <samurai/io/file.h>
 
+#include <filesystem>
 #include <memory>
 #include <stdio.h>
 #include <stdlib.h>
@@ -710,6 +712,39 @@ EXO_TEST(config_the_file_is_nobody_elses_to_read,
 	struct stat info;
 	EXO_ASSERT(stat(conf.path.c_str(), &info) == 0);
 	EXO_ASSERT((info.st_mode & 0777) == 0600);
+#endif
+	return 1;
+});
+
+/* One made by an earlier version was as open as the umask; one somebody chose is theirs to open. */
+EXO_TEST(config_the_default_home_is_closed_to_others,
+{
+#ifndef _WIN32
+	const std::string account = "/tmp/quickdc_home_" + std::to_string((int) getpid());
+	const std::string standard = account + "/.quickdc";
+	const std::string chosen = account + "/chosen";
+	std::filesystem::create_directories(standard);
+	std::filesystem::create_directories(chosen);
+	EXO_ASSERT(chmod(standard.c_str(), 0755) == 0 && chmod(chosen.c_str(), 0750) == 0);
+
+	const char* was = getenv("HOME");
+	const std::string before = was ? was : "";
+	setenv("HOME", account.c_str(), 1);
+	{
+		QuickDC::Core one(QuickDC::Core::Home{QUICKDC_HOME, {}, {}});
+		QuickDC::Core two(QuickDC::Core::Home{chosen, {}, {}});
+	}
+	if (was) setenv("HOME", before.c_str(), 1);
+	else unsetenv("HOME");
+
+	struct stat first;
+	struct stat second;
+	const bool seen = stat(standard.c_str(), &first) == 0 && stat(chosen.c_str(), &second) == 0;
+	std::error_code ignored;
+	std::filesystem::remove_all(account, ignored);
+	EXO_ASSERT(seen);
+	EXO_ASSERT((first.st_mode & 0777) == 0700);
+	EXO_ASSERT((second.st_mode & 0777) == 0750);
 #endif
 	return 1;
 });

@@ -70,6 +70,6 @@ EXO_TEST(filelist_request_refuses_to_name_a_path, {
 
 	QuickDC::FilelistRequest good("adc://h:1", QUEUE_TEST_CID_A, "/tmp");
 	return good.isValid()
-		&& !strcmp(good.getLocalFilename(), "/tmp/" QUEUE_TEST_CID_A ".xml")
-		&& !strcmp(good.getTempFilename(), "/tmp/" QUEUE_TEST_CID_A ".xml" QUICKDC_PART_SUFFIX);
+		&& strstr(good.getLocalFilename(), "/tmp/" QUEUE_TEST_CID_A "-") == good.getLocalFilename()
+		&& good.getTempFilename() == std::string(good.getLocalFilename()) + QUICKDC_PART_SUFFIX;
 });
