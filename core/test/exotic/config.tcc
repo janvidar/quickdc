@@ -698,9 +698,9 @@ EXO_TEST(config_a_value_cannot_write_settings_of_its_own,
 });
 
 /* Passwords and keys are in these, whatever the directory they are in lets others do. */
+#ifndef _WIN32
 EXO_TEST(config_the_file_is_nobody_elses_to_read,
 {
-#ifndef _WIN32
 	Conf conf;
 	EXO_ASSERT(writeFile(conf.path, "[User]\nNickname=bob\n"));
 	EXO_ASSERT(chmod(conf.path.c_str(), 0644) == 0);
@@ -712,14 +712,14 @@ EXO_TEST(config_the_file_is_nobody_elses_to_read,
 	struct stat info;
 	EXO_ASSERT(stat(conf.path.c_str(), &info) == 0);
 	EXO_ASSERT((info.st_mode & 0777) == 0600);
-#endif
 	return 1;
 });
+#endif
 
 /* One made by an earlier version was as open as the umask; one somebody chose is theirs to open. */
+#ifndef _WIN32
 EXO_TEST(config_the_default_home_is_closed_to_others,
 {
-#ifndef _WIN32
 	const std::string account = "/tmp/quickdc_home_" + std::to_string((int) getpid());
 	const std::string standard = account + "/.quickdc";
 	const std::string chosen = account + "/chosen";
@@ -745,9 +745,9 @@ EXO_TEST(config_the_default_home_is_closed_to_others,
 	EXO_ASSERT(seen);
 	EXO_ASSERT((first.st_mode & 0777) == 0700);
 	EXO_ASSERT((second.st_mode & 0777) == 0750);
-#endif
 	return 1;
 });
+#endif
 
 /* And what is held is what will be read back, so nothing looks changed for it. */
 EXO_TEST(config_a_value_with_a_line_break_is_held_as_it_is_written,
