@@ -2470,6 +2470,13 @@ EXO_TEST(adchub_a_banned_cid_is_refused_with_the_time_left,
 	Client again;
 	EXO_ASSERT(again.connect(s.port()));
 	EXO_ASSERT(again.login(makeIdentity(66), "carol"));
+
+	/* The longest time there is does not come out as one that is over. */
+	EXO_ASSERT(s.hub.ban("dave", "", INT64_MAX));
+	Client dave;
+	EXO_ASSERT(dave.connect(s.port()));
+	EXO_ASSERT(!dave.login(makeIdentity(67), "dave"));
+	EXO_ASSERT(dave.sawLine({"ISTA 231"}));
 	return 1;
 });
 

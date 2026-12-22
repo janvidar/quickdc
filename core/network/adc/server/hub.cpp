@@ -830,7 +830,8 @@ ADC::LocalHub::User* ADC::LocalHub::Hub::findUser(const std::string& who) {
 bool ADC::LocalHub::Hub::ban(const std::string& who, const std::string& reason, int64_t seconds) {
 	if (who.empty()) return false;
 
-	const time_t until = seconds > 0 ? time(0) + static_cast<time_t>(seconds) : 0;
+	/* Longer than anybody lives is for good, and is not added to the time, which it could overflow. */
+	const time_t until = seconds > 0 && seconds < INT32_MAX ? time(0) + static_cast<time_t>(seconds) : 0;
 	ACL::Authorization* entry = new ACL::Authorization(ACL::Authorization::Banned, Samurai::TimeStamp(until),
 		who.c_str(), reason.empty() ? "Banned" : reason.c_str());
 
