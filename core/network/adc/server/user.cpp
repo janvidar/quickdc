@@ -357,7 +357,9 @@ bool ADC::LocalHub::User::setINF(ADC::Command* cmd, ADC::LocalHub::Hub* hub) {
 			return false;
 		}
 
-		if (const ACL::Authorization* banned = hub->acl->banFor(cid, nick, getObservedAddress())) {
+		const ACL::Authorization* banned = hub->ownedBy(this) ? 0
+			: hub->acl->banFor(cid, nick, getObservedAddress());
+		if (banned) {
 			const char* reason = banned->getDescription() ? banned->getDescription() : "Banned";
 			const time_t until = banned->getExpireTime().getInternalData();
 			if (until == 0) {

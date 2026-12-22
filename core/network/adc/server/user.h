@@ -187,6 +187,9 @@ class User : public Connection {
 		const bool viaTor;
 		enum State getState() const { return state; };
 		enum Credentials getCredentials() const { return credentials; }
+
+		/** Logged in with the password of an account, whatever rights it has. */
+		bool isRegistered() const { return registered; }
 		
 		size_t getSendQueueSize();
 
@@ -198,6 +201,7 @@ class User : public Connection {
 		ADC::CommandProxy* proxy;
 		enum State state;
 		enum Credentials credentials;
+		bool registered = false;
 		sid_t sid;
 		ADC::Command* command_sup;
 		ADC::Command* command_inf;

@@ -206,6 +206,9 @@ namespace LocalHub {
 			 */
 			void setOwnerCheck(std::function<bool(const Samurai::IO::Net::Socket&)> check) { isOwner = std::move(check); }
 
+			/** Whether 'user' is whoever runs the hub. */
+			bool ownedBy(const User* user) const;
+
 			/**
 			* This method is called when a user has connected to the
 			* hub but not yet logged in properly.

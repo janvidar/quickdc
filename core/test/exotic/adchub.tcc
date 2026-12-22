@@ -2719,6 +2719,113 @@ EXO_TEST(adchub_a_user_through_tor_has_no_address_after_an_update_either,
 	return 1;
 });
 
+EXO_TEST(adchub_an_operator_cannot_remove_anybody_of_its_own_rank_or_above,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+	using ADC::LocalHub::ACL::Authorization;
+	EXO_ASSERT(s.hub.setAccount("oper", "secret", Authorization::Operator));
+	EXO_ASSERT(s.hub.setAccount("oper2", "secret", Authorization::Operator));
+	EXO_ASSERT(s.hub.setAccount("boss", "secret", Authorization::Admin));
+
+	/* The owner, known by the connection alone. */
+	const Identity ownerId = makeIdentity(91);
+	const Samurai::IO::Net::Socket* owned = 0;
+	s.hub.setOwnerCheck([&owned](const Samurai::IO::Net::Socket& socket) { return &socket == owned; });
+
+	Client owner, oper, oper2, boss;
+	EXO_ASSERT(owner.connect(s.port()));
+	EXO_ASSERT(pump([&] { return s.hub.socket_map.size() == 1; }));
+	owned = s.hub.socket_map.begin()->first;
+	EXO_ASSERT(owner.login(ownerId, "owner"));
+
+	std::string line;
+	EXO_ASSERT(oper.connect(s.port()));
+	EXO_ASSERT(loginWithPassword(oper, makeIdentity(92), "oper", "secret", line));
+	EXO_ASSERT(oper2.connect(s.port()));
+	EXO_ASSERT(loginWithPassword(oper2, makeIdentity(93), "oper2", "secret", line));
+	EXO_ASSERT(boss.connect(s.port()));
+	EXO_ASSERT(loginWithPassword(boss, makeIdentity(94), "boss", "secret", line));
+
+	for (const Client* target : {&owner, &oper2, &boss})
+	{
+		oper.send("HDSC " + target->sid + " TL-1");
+		EXO_ASSERT(oper.waitFor("ISTA", line));
+		EXO_ASSERT(line.compare(0, 8, "ISTA 126") == 0);
+	}
+
+	/* An administrator is not above whoever runs the hub. */
+	boss.send("HDSC " + owner.sid + " TL-1");
+	EXO_ASSERT(boss.waitFor("ISTA", line));
+	EXO_ASSERT(line.compare(0, 8, "ISTA 126") == 0);
+
+	EXO_ASSERT(s.hub.countLoggedIn() == 4);
+	EXO_ASSERT(s.hub.accessList().banFor(ownerId.cid.c_str(), "owner", "") == 0);
+
+	boss.send("HDSC " + oper2.sid + " MSout");
+	EXO_ASSERT(oper2.waitFor("IQUI", line));
+	EXO_ASSERT(line.find("MSout") != std::string::npos);
+	return 1;
+});
+
+/* Nor does a ban that names the owner, by address say, keep them off their own hub. */
+EXO_TEST(adchub_whoever_runs_the_hub_is_not_kept_out_by_a_ban,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+
+	const Identity id = makeIdentity(95);
+	EXO_ASSERT(s.hub.ban(id.cid, "gone", 0));
+
+	bool owns = false;
+	s.hub.setOwnerCheck([&owns](const Samurai::IO::Net::Socket&) { return owns; });
+
+	Client stranger;
+	EXO_ASSERT(stranger.connect(s.port()));
+	EXO_ASSERT(!stranger.login(id, "somebody"));
+
+	owns = true;
+	Client owner;
+	EXO_ASSERT(owner.connect(s.port()));
+	EXO_ASSERT(owner.login(id, "owner"));
+	return 1;
+});
+
+/* The rights went with the account, so the session that has them does too. */
+EXO_TEST(adchub_an_account_taken_back_ends_the_session_it_let_in,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+	using ADC::LocalHub::ACL::Authorization;
+	EXO_ASSERT(s.hub.setAccount("oper", "secret", Authorization::Operator));
+
+	std::string line;
+	Client oper, other;
+	EXO_ASSERT(oper.connect(s.port()));
+	EXO_ASSERT(loginWithPassword(oper, makeIdentity(96), "oper", "secret", line));
+	EXO_ASSERT(other.connect(s.port()));
+	EXO_ASSERT(other.login(makeIdentity(97), "other"));
+
+	EXO_ASSERT(s.hub.setAccount("Oper", "secret", Authorization::User));
+	EXO_ASSERT(oper.waitFor("IQUI", line));
+	EXO_ASSERT(line.find("IQUI " + oper.sid) == 0);
+	EXO_ASSERT(pump([&] { return s.hub.countLoggedIn() == 1; }));
+
+	Client again;
+	EXO_ASSERT(again.connect(s.port()));
+	EXO_ASSERT(loginWithPassword(again, makeIdentity(96), "oper", "secret", line));
+	EXO_ASSERT(line.find(" CT2") != std::string::npos);
+
+	EXO_ASSERT(s.hub.removeAccount("oper"));
+	EXO_ASSERT(again.waitFor("IQUI", line));
+
+	/* Somebody without one is not touched by it. */
+	EXO_ASSERT(s.hub.setAccount("other", "secret", Authorization::User));
+	settle(other);
+	EXO_ASSERT(!other.sawLine({"IQUI " + other.sid}));
+	return 1;
+});
+
 EXO_TEST(adchub_a_nickname_that_is_not_one_is_refused,
 {
 	Server s;

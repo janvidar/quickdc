@@ -407,7 +407,7 @@ void ADC::LocalHub::Hub::onINF(ADC::Command* cmd) {
 
 	if (user->setINF(cmd, this)) {
 		if (user->state == State_Identify) {
-			if (isOwner && user->socket && isOwner(*user->socket)) {
+			if (ownedBy(user)) {
 				/* Already said where the build trusts the loopback; see User::setINF(). */
 				if (user->credentials != Cred_Admin) {
 					user->credentials = Cred_Admin;
@@ -645,6 +645,16 @@ void ADC::LocalHub::Hub::onDSC(ADC::Command* cmd) {
 		ADC::LocalHub::User* target = lookupUser(ADC::SID::fromString(cmd->getArgument(0)));
 		if (!target || target->state == State_WaitDisconnect) return;
 
+		if (ownedBy(target) || rankOf(target) >= user->credentials) {
+			ADC::Command* c_sta = new ADC::Command(FOURCC('I','S','T','A'));
+			c_sta->addArgument("126");
+			c_sta->addArgument("Only somebody ranked above them can do that");
+			send(c_sta, user);
+			return;
+		}
+
+		if (tooLongToRelay(cmd, user)) return;
+
 		/* From the second argument on, since a SID may happen to start with a field's name. */
 		const char* message = cmd->getArgument("MS", 2, 1);
 		const char* redirect = cmd->getArgument("RD", 2, 1);
@@ -698,6 +708,25 @@ ADC::LocalHub::Credentials credentialsOf(const ADC::LocalHub::ACL::Authorization
 
 }
 
+bool ADC::LocalHub::Hub::ownedBy(const ADC::LocalHub::User* user) const {
+	return isOwner && user->socket && isOwner(*user->socket);
+}
+
+ADC::LocalHub::Credentials ADC::LocalHub::Hub::rankOf(const ADC::LocalHub::User* user) const {
+	const ACL::Authorization* account =
+		user->state == State_Verify ? acl->accountFor(user->cid, user->nick) : 0;
+	return account ? credentialsOf(*account) : user->credentials;
+}
+
+void ADC::LocalHub::Hub::endSessionsOf(const std::string& nick) {
+	const std::vector<User*> snapshot(users);
+	for (User* user : snapshot) {
+		if (!user->registered || !user->nick || ownedBy(user)) continue;
+		if (Samurai::Util::iequals(std::string_view(user->nick), nick))
+			disconnect(user, "Your account on this hub has changed", std::string(), 0);
+	}
+}
+
 void ADC::LocalHub::Hub::askPassword(ADC::LocalHub::User* user) {
 	unsigned char random[24];
 	if (!Samurai::Util::secureRandom(random, sizeof(random))) {
@@ -741,6 +770,7 @@ void ADC::LocalHub::Hub::onPAS(ADC::Command* cmd) {
 	}
 
 	user->credentials = credentialsOf(*account);
+	user->registered = true;
 	user->command_inf->addArgument("CT", clientType(user->credentials));
 	admit(user);
 }
@@ -868,7 +898,10 @@ bool ADC::LocalHub::Hub::removeAccount(const std::string& nick) {
 		removed = true;
 	}
 
-	if (removed) acl->save();
+	if (removed) {
+		acl->save();
+		endSessionsOf(nick);
+	}
 	return removed;
 }
 
