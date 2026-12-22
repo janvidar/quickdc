@@ -72,7 +72,7 @@ Share::RemoteDir::~RemoteDir() {
    the list holds, and the chain is as long as the list says. */
 void Share::RemoteDir::addSize(uint64_t size_) {
 	for (Share::RemoteDir* dir = this; dir; dir = dir->parent) {
-		dir->size += size_;
+		dir->size = size_ > UINT64_MAX - dir->size ? UINT64_MAX : dir->size + size_;
 		dir->filecount++;
 	}
 }

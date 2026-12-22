@@ -472,6 +472,18 @@ EXO_TEST(filelist_a_directory_with_no_name_closes_only_itself,
 	return 1;
 });
 
+/* Sizes are the peer's word, and enough of them would come round to a small share. */
+EXO_TEST(filelist_sizes_past_what_can_be_counted_stay_at_the_most,
+{
+	bool ok = false;
+	Share::RemoteDir* root = decode(LIST("<File Name=\"a\" Size=\"18446744073709551615\" TTH=\"T\"/>"
+		"<File Name=\"b\" Size=\"5\" TTH=\"U\"/>"), ok);
+	const bool most = root->getSize() == UINT64_MAX;
+	delete root;
+	EXO_ASSERT(most);
+	return 1;
+});
+
 /* ADC 4.1: a list with one of these in it is ignored, not mended. */
 EXO_TEST(filelist_a_name_that_is_a_path_refuses_the_list,
 {
