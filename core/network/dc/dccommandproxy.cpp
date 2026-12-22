@@ -7,6 +7,7 @@
 
 #include "quickdc.h"
 #include "network/commandparser.h"
+#include "network/transfer.h"
 #include "network/dc/hubcommands.h"
 #include "network/dc/clientcommands.h"
 #include "network/dc/dccommandparser.h"
@@ -15,7 +16,7 @@
 
 #define READ_BUF_SIZE 65536
 
-DC::CommandProxy::CommandProxy(std::shared_ptr<Samurai::IO::Net::Socket> socket, DC::ClientSession* session) : QuickDC::CommandProxy(std::move(socket)), client(true), closed(false)
+DC::CommandProxy::CommandProxy(std::shared_ptr<Samurai::IO::Net::Socket> socket, DC::ClientSession* session) : QuickDC::CommandProxy(std::move(socket)), client(true), closed(false), handover(0)
 {
 	new DC::ClientKey(this, session);
 	new DC::ClientGet(this, session);
@@ -34,7 +35,7 @@ DC::CommandProxy::CommandProxy(std::shared_ptr<Samurai::IO::Net::Socket> socket,
 	new DC::ClientExtGetZBlock(this, session);
 }
 
-DC::CommandProxy::CommandProxy(std::shared_ptr<Samurai::IO::Net::Socket> socket, DC::HubSession* session) : QuickDC::CommandProxy(std::move(socket)), client(false), closed(false)
+DC::CommandProxy::CommandProxy(std::shared_ptr<Samurai::IO::Net::Socket> socket, DC::HubSession* session) : QuickDC::CommandProxy(std::move(socket)), client(false), closed(false), handover(0)
 {
 	new DC::To(this, session);
 	new DC::Quit(this, session);
@@ -210,21 +211,48 @@ bool DC::CommandProxy::read()
 
 		const std::string command = readbuffer->copyRange(0, split); // excludes the pipe
 		readbuffer->remove(split+1);
-		invoke(command.c_str(), split);
+
+		/* The handlers read a command as a C string while counting its bytes, and the
+		   two disagree from a NUL on. Nothing in NMDC carries one. */
+		if (command.find('\0') == std::string::npos)
+			invoke(command.c_str(), split);
 
 		/* A handler dropped the connection; the rest of the packet is not ours
 		   to act on any more. */
-		if (closed) break;
+		if (closed || handover) break;
 
 		split = readbuffer->find('|');
 	}
 
 	/* Nothing has terminated the command that is still buffered, and it is
 	   already longer than one may be. */
-	if (!closed && readbuffer->size() > QuickDC::MAX_COMMAND_LINE)
+	if (!closed && !handover && readbuffer->size() > QuickDC::MAX_COMMAND_LINE)
 		return dropOverlongLine();
 
+	if (handover)
+	{
+		QuickDC::Download* download = handover;
+		handover = 0;
+
+		const size_t left = readbuffer->size();
+		if (left && !closed)
+		{
+			const std::string data = readbuffer->copyRange(0, left);
+			readbuffer->remove(left);
+			download->pushPending(data.data(), left);
+
+			/* It may all be here, with no further read event coming. May finish and
+			   delete the transfer. */
+			download->exec();
+		}
+	}
+
 	return !closed;
+}
+
+void DC::CommandProxy::handOverTo(QuickDC::Download* download)
+{
+	handover = download;
 }
 
 /*

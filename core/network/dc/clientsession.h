@@ -202,6 +202,9 @@ class ClientSession :
 		uint64_t chunk_offset;
 		int64_t chunk_length;
 
+		/** A $Get has been answered, and $Send starts it. An $ADCGET starts by itself. */
+		bool awaiting_send;
+
 		/**
 		 * Which queue job this connection is servicing.
 		 *

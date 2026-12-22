@@ -726,7 +726,11 @@ void DC::HubSession::onSearchResult(QuickDC::Share::SearchResult* result)
 			if (!qfile->findSource(hubUrl, nick))
 			{
 				/* dchub://host:port/{nick}/{path} - see filesource.h */
-				qfile->addSource(new QuickDC::FileSource(hubUrl, nick, result->getFile()));
+				/* The hash is what it is fetched by, so a name too long for the queue's
+				   file is left out rather than kept. */
+				const char* path = result->getFile();
+				const bool keep = path && strlen(path) <= QUICKDC_REMOTE_NAME_MAX;
+				qfile->addSource(new QuickDC::FileSource(hubUrl, nick, keep ? path : 0));
 				QDBG("A search reply gave us a new source for '%s'", qfile->getLocalFilename());
 			}
 		}

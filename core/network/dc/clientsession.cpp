@@ -85,6 +85,7 @@ void DC::ClientSession::initialize()
 	ownsFile         = false;
 	chunk_offset     = 0;
 	chunk_length     = 0;
+	awaiting_send    = false;
 	challenged       = false;
 	upload_approved  = false;
 	download_approved = false;
@@ -115,6 +116,7 @@ void DC::ClientSession::releaseTransfer()
 
 	chunk_offset = 0;
 	chunk_length = 0;
+	awaiting_send = false;
 }
 
 const char* DC::ClientSession::hubUrl() const
@@ -361,6 +363,23 @@ void DC::ClientSession::onKey(const char* key_)
 	{
 		sendDirection();
 		sendKey();
+	}
+
+	/* NMDC has no encrypted form, so where encryption is required there is nothing to
+	   fall back to. */
+	if (QuickDC::Settings::read(*getCore().config, QuickDC::Settings::RequireEncryption) && !socket->isSecure())
+	{
+		QERR("Refusing '%s': transfers have to be encrypted, and NMDC has no way to",
+			remote_nickname.empty() ? "(unidentified)" : remote_nickname.c_str());
+
+		QuickDC::QueueManager* queue = getCore().queue;
+		const char* hub = hubUrl();
+		QuickDC::PendingRequest* request = (queue && hub && !remote_nickname.empty())
+			? queue->lookupRequestBySource(hub, remote_nickname.c_str()) : 0;
+		if (request) queue->onRequestFailed(request->getToken());
+
+		proxy->close();
+		return;
 	}
 
 	/*
@@ -807,6 +826,13 @@ void DC::ClientSession::onGet(const char* fn, uint64_t offset, int64_t chunklen)
 	QDBG("Requested file (DC): '%s'", fn);
 	if (upload_approved && state == StateIdle)
 	{
+		if (transfer && !transfer->isFinished() && transfer->getStatus() == QuickDC::Transfer::OK)
+		{
+			QDBG("A transfer is already running on this connection; refusing");
+			send(new DC::SendMaxedOut());
+			return;
+		}
+
 		std::string filename(fn);
 		std::replace(filename.begin(), filename.end(), '\\', '/');
 
@@ -822,7 +848,8 @@ void DC::ClientSession::onGet(const char* fn, uint64_t offset, int64_t chunklen)
 			
 			chunk_offset = offset;
 			chunk_length = chunklen;
-			
+			awaiting_send = true;
+
 			sendFileSize();
 			
 		}
@@ -970,6 +997,7 @@ void DC::ClientSession::onADCGet(const char* fn, uint32_t type, uint64_t offset,
 	if (slots_full)
 	{
 		QDBG("Upload slot not available");
+		releaseTransfer();
 		send(new DC::SendMaxedOut());
 		return;
 	}
@@ -991,6 +1019,7 @@ void DC::ClientSession::onADCGet(const char* fn, uint32_t type, uint64_t offset,
 	if (offset > servable || chunk_length <= 0)
 	{
 		QDBG("Asked for %d of '%s', which is not ours to send", static_cast<int>(offset), fn);
+		releaseTransfer();
 		sendErrorFileUnavailable();
 		return;
 	}
@@ -1062,6 +1091,16 @@ void DC::ClientSession::onADCSend(const char* filename, uint32_t type, uint64_t 
 			return;
 		}
 
+		/* What it may be is checked once it is here, and it would fill the disk first. */
+		const int64_t most = supports("XmlBZList") ? QUICKDC_FILELIST_MAX_PACKED : QUICKDC_FILELIST_MAX_PLAIN;
+		if (length > most)
+		{
+			QERR("The peer offered a file list larger than any we would read");
+			queue->onRequestFailed(token.c_str());
+			proxy->close();
+			return;
+		}
+
 		/* Start from scratch; a list is not resumable. */
 		Samurai::IO::File(list->getTempFilename()).remove();
 
@@ -1072,15 +1111,19 @@ void DC::ClientSession::onADCSend(const char* filename, uint32_t type, uint64_t 
 		chunk_length = length;
 		request->setReservation(0, static_cast<uint64_t>(length));
 
-		transfer = new QuickDC::Download(xfrmgr, this, socket, file, 0, length);
+		QuickDC::Download* download = new QuickDC::Download(xfrmgr, this, socket, file, 0, length);
+		transfer = download;
 		state = StateTransfer;
+		proxy->handOverTo(download);
 		return;
 	}
 
-	if (type == FOURCC('t','t','h','1'))
+	if (type == FOURCC('t','t','h','l') || type == FOURCC('t','t','h','1'))
 	{
-		/* Leaf hashes are not requested yet; see the download queue notes. */
-		QDBG("Ignoring an unsolicited tthl response");
+		/* Leaf hashes are not requested yet, and what follows this is their bytes. */
+		QERR("The peer sent leaf hashes we did not ask for");
+		queue->onRequestFailed(token.c_str());
+		proxy->close();
 		return;
 	}
 
@@ -1119,8 +1162,10 @@ void DC::ClientSession::onADCSend(const char* filename, uint32_t type, uint64_t 
 	/* Hold the request to what the peer actually promised. */
 	request->setReservation(offset, static_cast<uint64_t>(length));
 
-	transfer = new QuickDC::Download(xfrmgr, this, socket, file, offset, length);
+	QuickDC::Download* download = new QuickDC::Download(xfrmgr, this, socket, file, offset, length);
+	transfer = download;
 	state = StateTransfer;
+	proxy->handOverTo(download);
 }
 
 
@@ -1129,15 +1174,21 @@ void DC::ClientSession::onADCSend(const char* filename, uint32_t type, uint64_t 
  */
 void DC::ClientSession::onSend()
 {
-	if (upload_approved && file)
+	if (upload_approved && file && awaiting_send)
 	{
-		/*
-		 * The transfer only, not the file: this is a second $Send for the file the
-		 * last $Get set up, so the file has to stay open while whatever was running
-		 * on it goes.
-		 */
-		delete transfer;
-		transfer = 0;
+		awaiting_send = false;
+
+		const uint64_t size = static_cast<uint64_t>(file->size());
+		if (chunk_offset >= size || !chunk_length)
+		{
+			releaseTransfer();
+			sendErrorFileUnavailable();
+			return;
+		}
+
+		const uint64_t left = size - chunk_offset;
+		if (chunk_length < 0 || static_cast<uint64_t>(chunk_length) > left)
+			chunk_length = static_cast<int64_t>(left);
 
 		QuickDC::TransferManager* manager = getCore().transfers;
 		transfer = new QuickDC::Upload(manager, this, proxy->socket, file, chunk_offset, chunk_length);

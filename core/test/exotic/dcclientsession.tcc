@@ -26,8 +26,11 @@
 #include "network/dc/clientsession.h"
 #include "network/dc/lock.h"
 #include "network/downloadqueue.h"
+#include "network/filesource.h"
 #include "share/sharemanager.h"
 #include "network/securitymanager.h"
+#include "network/transfer.h"
+#include "network/transfermanager.h"
 #include "network/user.h"
 #include "network/usermanager.h"
 
@@ -40,6 +43,7 @@
 #include <samurai/io/net/inetaddress.h>
 
 #include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <stdio.h>
@@ -59,7 +63,7 @@ static const int TIMEOUT_MS = 5000;
 /* Each test is its own process, so these paths are that process's alone. */
 static std::string scratch(const char* leaf)
 {
-	return "/tmp/quickdc_dcpeer_" + std::to_string((int) getpid()) + "_" + leaf;
+	return "/tmp/quickdc_dcpeer_" + std::to_string((int) getpid()) + "/" + leaf;
 }
 
 template<typename Fn>
@@ -74,6 +78,7 @@ static bool pump(Fn done, int timeout_ms = TIMEOUT_MS)
 	{
 		if (std::chrono::steady_clock::now() > deadline) return done();
 		monitor->wait(10);
+		core->transfers->process();
 	}
 	return true;
 }
@@ -366,6 +371,11 @@ static std::string queuePath;
 static const char* NO_LOOPBACK = "this host cannot stand up a loopback hub and peer";
 
 EXO_SETUP({
+	/* A directory of its own, as HOME too: file lists are written beside the
+	   configuration, and downloaded ones under HOME. */
+	std::filesystem::create_directories(scratch(".quickdc/lists"));
+	setenv("HOME", scratch("").c_str(), 1);
+
 	cfgPath = scratch("config.conf");
 	sesPath = scratch("session.conf");
 	queuePath = scratch("queue.xml");
@@ -392,6 +402,7 @@ EXO_TEARDOWN({
 	Samurai::IO::File(sesPath).remove();
 	Samurai::IO::File(queuePath).remove();
 	Samurai::IO::File(queuePath + ".new").remove();
+	std::filesystem::remove_all(scratch(""));
 	return 1;
 });
 
@@ -830,5 +841,300 @@ EXO_TEST(dcclientsession_the_right_answer_to_our_lock_is_accepted,
 	QuickDC::SecurityManager* security = core->securityManager;
 	EXO_ASSERT_NOT_NULL(security);
 	EXO_ASSERT(!security->isAuthorized(QuickDC::Clearance::NMDC, 0, 0, "peernick", 0));
+	return 1;
+});
+
+/* ------------------------------------------------------------------------- */
+/* Commands that are not what they look like                                 */
+/* ------------------------------------------------------------------------- */
+
+/* Counted as nineteen bytes and read as ten, this ran off the end of the ten. */
+EXO_TEST(dcclientsession_a_command_with_a_nul_in_it_is_ignored,
+{
+	Fixture f;
+	if (!f.ready) EXO_SKIP(NO_LOOPBACK);
+
+	f.say(std::string("$Direction\0Upload12345", 22));
+	f.say(std::string("$MyNick\0peernick", 16));
+	f.say(std::string("$ADCGET file\0 0 -1xxxxxxx", 25));
+
+	EXO_ASSERT(f.handshake());
+	EXO_ASSERT(!f.peer.gone);
+	return 1;
+});
+
+/* Its " Pk=" comes before where a lock would start, so there is no lock in it. */
+EXO_TEST(dcclientsession_a_lock_of_no_length_is_not_answered,
+{
+	Fixture f;
+	if (!f.ready) EXO_SKIP(NO_LOOPBACK);
+
+	f.say("$MyNick peernick");
+	f.say("$Lock Pk=AAAA");
+	pump([] { return false; }, 200);
+	f.peer.drain();
+	EXO_ASSERT(f.peer.received.empty());
+	return 1;
+});
+
+namespace {
+
+/* A list of our own to serve, under the legacy name, which nothing rewrites. */
+class LegacyList
+{
+	public:
+		explicit LegacyList(const std::string& body)
+		{
+			core->shares->createFileLists(false);
+			dir = core->shares->getFilelistDirectory();
+			std::ofstream(dir + "/MyList.DcLst", std::ios::binary) << body;
+		}
+
+		~LegacyList()
+		{
+			for (const char* leaf : {"/MyList.DcLst", "/files.xml", "/files.xml.bz2"})
+				Samurai::IO::File(dir + leaf).remove();
+		}
+
+	private:
+		std::string dir;
+};
+
+/* A handshake that leaves the peer free to fetch from us. */
+bool serving(Fixture& f)
+{
+	if (!f.handshake()) return false;
+	f.say("$Supports ADCGet TTHF CHUNK");
+	f.say("$Direction Download 12345");
+	f.sayKey();
+	pump([] { return false; }, 60);
+	f.peer.drain();
+	f.peer.received.clear();
+	return true;
+}
+
+/* What browsing 'peernick' puts in the queue. */
+struct Browse
+{
+	explicit Browse(Fixture& f) : queue(core->queue)
+	{
+		list = queue->requestFilelist(f.ui->getUrl(), "peernick");
+		if (list && queue->createRequest(list)) local = Samurai::IO::File::resolvePath(list->getLocalFilename());
+	}
+
+	QuickDC::QueueManager* queue;
+	QuickDC::FilelistRequest* list;
+	std::string local;
+};
+
+std::string contents(const std::string& path)
+{
+	std::ifstream in(path, std::ios::binary);
+	return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+}
+
+/* With CHUNK a $Get names an offset and a length, and is answered with just that. */
+EXO_TEST(dcclientsession_a_chunk_asked_for_the_old_way_is_that_chunk,
+{
+	LegacyList list("0123456789abcdef");
+	Fixture f;
+	if (!f.ready) EXO_SKIP(NO_LOOPBACK);
+	EXO_ASSERT(serving(f));
+
+	std::string line;
+	f.say("$Get MyList.DcLst$5$6");
+	EXO_ASSERT(f.peer.expect("$FileLength ", line));
+	f.say("$Send");
+	pump([&] { return f.peer.received.size() >= 6; });
+	pump([] { return false; }, 100);
+	EXO_ASSERT(f.peer.received == "456789");
+	f.peer.received.clear();
+
+	/* And one with only an offset goes on to the end, CHUNK or not. */
+	f.say("$Get MyList.DcLst$11");
+	EXO_ASSERT(f.peer.expect("$FileLength ", line));
+	f.say("$Send");
+	pump([&] { return f.peer.received.size() >= 6; });
+	pump([] { return false; }, 100);
+	EXO_ASSERT(f.peer.received == "abcdef");
+	f.peer.received.clear();
+
+	for (const char* bad : {"$Get x$1", "$Get $", "$Get $$", "$Get MyList.DcLst$0", "$Get MyList.DcLst$-5$3"})
+		f.say(bad);
+	f.say("$Send");
+	EXO_ASSERT(!f.peer.gone);
+	return 1;
+});
+
+/*
+ * $Send starts what a $Get set up. An $ADCGET has started already, and starting it
+ * over sent its bytes from the wrong place.
+ */
+EXO_TEST(dcclientsession_send_does_not_restart_an_adcget,
+{
+	const std::string body(24 * 1024 * 1024, 'x');
+	LegacyList list(body);
+	Fixture f;
+	if (!f.ready) EXO_SKIP(NO_LOOPBACK);
+	EXO_ASSERT(serving(f));
+
+	f.peer.send("$ADCGET file MyList.DcLst 0 -1");
+	EXO_ASSERT(pump([&] { return f.peer.received.size() > 256 * 1024; }));
+	const bool partial = f.peer.received.size() < body.size();
+	f.peer.send("$Send");
+
+	const std::string header = "$ADCSND file MyList.DcLst 0 " + std::to_string(body.size()) + "|";
+	pump([&] { return f.peer.received.size() >= header.size() + body.size(); });
+	pump([] { return false; }, 200);
+
+	EXO_ASSERT(partial);
+	EXO_ASSERT(f.peer.received.compare(0, header.size(), header) == 0);
+	EXO_ASSERT(f.peer.received.size() == header.size() + body.size());
+	return 1;
+});
+
+/* A priority outside what NMDC draws from does not win every time. */
+EXO_TEST(dcclientsession_a_direction_priority_out_of_range_is_not_taken,
+{
+	for (const char* priority : {"-5", "40000", "99999999999"})
+	{
+		Fixture f;
+		if (!f.ready) EXO_SKIP(NO_LOOPBACK);
+		Browse browse(f);
+		EXO_ASSERT(!browse.local.empty());
+		EXO_ASSERT(f.handshake());
+
+		f.say("$Supports ADCGet TTHF");
+		f.say(std::string("$Direction Download ") + priority);
+		f.sayKey();
+
+		std::string line;
+		const bool asked = f.peer.expect("$ADCGET ", line);
+		browse.queue->removeFilelistRequest(browse.list);
+		EXO_ASSERT(asked);
+	}
+	return 1;
+});
+
+/*
+ * What follows $ADCSND is the file, whether or not it came in the same packet. A '|'
+ * in it ended a command.
+ */
+EXO_TEST(dcclientsession_file_data_arriving_with_its_header_is_kept,
+{
+	Fixture f;
+	if (!f.ready) EXO_SKIP(NO_LOOPBACK);
+	Browse browse(f);
+	EXO_ASSERT(!browse.local.empty());
+	EXO_ASSERT(f.handshake());
+
+	f.say("$Supports ADCGet TTHF");
+	f.say("$Direction Upload 1");
+	f.sayKey();
+
+	std::string line;
+	EXO_ASSERT(f.peer.expect("$ADCGET ", line));
+
+	const std::string xml = "<FileListing Version=\"1\" Base=\"/\"><File Name=\"a|$MaxedOut|b\" Size=\"1\""
+		" TTH=\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"/></FileListing>";
+	const std::string packet = "$ADCSND file files.xml 0 " + std::to_string(xml.size()) + "|" + xml;
+	f.peer.local->write(packet.data(), packet.size());
+
+	const bool arrived = pump([&] { return contents(browse.local) == xml; }, 2000);
+	Samurai::IO::File(browse.local).remove();
+	EXO_ASSERT(arrived);
+	return 1;
+});
+
+/* Refused on what it says, not once it has filled the disk. */
+EXO_TEST(dcclientsession_a_file_list_too_large_to_read_is_not_fetched,
+{
+	const std::string past = std::to_string(static_cast<long long>(QUICKDC_FILELIST_MAX_PLAIN) + 1);
+	const std::string pastPacked = std::to_string(static_cast<long long>(QUICKDC_FILELIST_MAX_PACKED) + 1);
+
+	for (const auto& [length, packed] : std::vector<std::pair<std::string, bool>>{
+		{past, false}, {"9223372036854775807", false}, {pastPacked, true}})
+	{
+		Fixture f;
+		if (!f.ready) EXO_SKIP(NO_LOOPBACK);
+		Browse browse(f);
+		EXO_ASSERT(!browse.local.empty());
+		EXO_ASSERT(f.handshake());
+
+		f.say(packed ? "$Supports ADCGet TTHF XmlBZList" : "$Supports ADCGet TTHF");
+		f.say("$Direction Upload 1");
+		f.sayKey();
+
+		std::string line;
+		EXO_ASSERT(f.peer.expect("$ADCGET ", line));
+		f.say(std::string("$ADCSND file ") + (packed ? "files.xml.bz2" : "files.xml") + " 0 " + length);
+		const bool gone = pump([&] { f.peer.drain(); return f.peer.gone; }, 2000);
+		browse.queue->removeFilelistRequest(browse.list);
+		EXO_ASSERT(gone);
+	}
+	return 1;
+});
+
+/* NMDC has no encrypted form, so requiring one leaves nothing to agree to. */
+EXO_TEST(dcclientsession_required_encryption_refuses_an_nmdc_peer,
+{
+	core->config->setBool("Network", "Require encrypted transfers", true);
+	bool ready = false;
+	bool gone = false;
+	bool served = false;
+	{
+		Fixture f;
+		ready = f.ready && f.handshake();
+		if (ready)
+		{
+			f.say("$Direction Download 12345");
+			f.sayKey();
+			f.say("$GetListLen");
+			gone = pump([&] { f.peer.drain(); return f.peer.gone; }, 2000);
+			served = f.peer.received.find("$ListLen") != std::string::npos;
+		}
+	}
+	core->config->remove("Network", "Require encrypted transfers");
+
+	if (!ready) EXO_SKIP(NO_LOOPBACK);
+	EXO_ASSERT(gone);
+	EXO_ASSERT(!served);
+	return 1;
+});
+
+/*
+ * A path longer than the queue's file can hold is not kept with the source it came
+ * with: written out, it is a file that cannot be read at the next start.
+ */
+EXO_TEST(dcclientsession_a_source_from_a_search_reply_keeps_no_endless_name,
+{
+	const char* tth = "2ZROV7YW7RTOKFJDF62WDMM2XGGC55Q3VF7WODI";
+
+	Fixture f;
+	if (!f.ready) EXO_SKIP(NO_LOOPBACK);
+	f.sayHub("$MyINFO $ALL alice $ $DSL\x01$$0$");
+	f.sayHub("$MyINFO $ALL bob $ $DSL\x01$$0$");
+
+	QuickDC::QueueFile* file = core->queue->add(scratch("endless").c_str(), tth, 1024);
+	EXO_ASSERT(file != 0);
+
+	const std::string tail = std::string("\x05" "1024 2/4\x05" "TTH:") + tth + " (1.2.3.4:411)";
+	f.sayHub("$SR alice " + std::string(8000, 'x') + tail);
+	f.sayHub("$SR bob path\\file" + tail);
+
+	std::vector<std::string> urls;
+	for (const char* nick : {"alice", "bob"})
+	{
+		QuickDC::FileSource* source = file->findSource(f.ui->getUrl(), nick);
+		char* url = source ? source->toURL() : 0;
+		urls.push_back(url ? url : "");
+		free(url);
+	}
+	core->queue->remove(file);
+
+	EXO_ASSERT(!urls[0].empty() && urls[0].size() < 200);
+	EXO_ASSERT(urls[1].find("path") != std::string::npos);
 	return 1;
 });

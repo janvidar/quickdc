@@ -18,6 +18,9 @@
 #include "share/searchrequest.h"
 #include <samurai/timer.h>
 
+/** The longest path in a search reply that is kept with the source it gives. */
+#define QUICKDC_REMOTE_NAME_MAX 1024
+
 namespace Samurai {
 	class TimerListener;
 	namespace IO {

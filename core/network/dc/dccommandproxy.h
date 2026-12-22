@@ -21,6 +21,7 @@ namespace Samurai {
 
 namespace QuickDC {
 class CommandProxy;
+class Download;
 }
 
 namespace DC {
@@ -68,6 +69,13 @@ class CommandProxy : public QuickDC::CommandProxy {
 		 * Add a command parser
 		 */
 		void registerParser(const char* name, CommandParser* parser);
+
+		/**
+		 * What follows the command being handled is file data and not commands. Called
+		 * from its handler; read() gives 'download' the bytes already taken off the
+		 * socket once the handler returns.
+		 */
+		void handOverTo(QuickDC::Download* download);
 	
 	protected:
 		std::map<const char*, CommandParser*, eqstr> mapper;
@@ -89,6 +97,9 @@ class CommandProxy : public QuickDC::CommandProxy {
 		void clearParsers();
 
 		QuickDC::CommandFIFO queue;
+
+		/** Set by handOverTo(), for the length of one read(). */
+		QuickDC::Download* handover;
 };
 
 }

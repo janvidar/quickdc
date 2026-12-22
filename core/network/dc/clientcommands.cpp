@@ -30,7 +30,7 @@ bool DC::ClientMyNick::ClientMyNick::invoke(const char* data, size_t length) {
 bool DC::ClientLock::ClientLock::invoke(const char* data, size_t length) {
 	if (length < 12) return false;
 	const char* split = strstr(data, " Pk="); // FIXME: Make sure we find the last occurence!
-	if (!split) return false;
+	if (!split || split < &data[6]) return false;
 	const char* pk = &split[4];
 	char* lock = strndup(&data[6], &split[0]-&data[6]);
 	session->onLock(lock, pk);
@@ -50,13 +50,14 @@ bool DC::ClientKey::ClientKey::invoke(const char* data, size_t length) {
 
 /**
  * This is the direction the other party is trying to negotiate.
- * $Direction (Upload|Download) (10000-32767)
+ * $Direction (Upload|Download) (1-32767)
  */
 bool DC::ClientDirection::ClientDirection::invoke(const char* data, size_t length) {
 	if (!data || length < 19) return false;
 	int priority;
 	bool upload;
 	const char* split = strrchr(data, ' ');
+	if (!split) return false;
 
 	/* The direction runs from the end of "$Direction " to the end of the line,
 	   and the line is only as long as the peer sent. */
@@ -67,7 +68,7 @@ bool DC::ClientDirection::ClientDirection::invoke(const char* data, size_t lengt
 	else return false;
 	
 	priority = Samurai::Util::Convert::to_int32(&split[1]);
-	if (priority == 0) return false;
+	if (priority < 1 || priority > 32767) return false;
 	
 	session->onDirection( (upload) ? DC::ClientSession::DirUpload : DC::ClientSession::DirDownload, priority);
 	return true;
@@ -120,29 +121,25 @@ bool DC::ClientGetListLen::ClientGetListLen::invoke(const char*, size_t) {
 bool DC::ClientGet::ClientGet::invoke(const char* data, size_t length) {
 	if (length < 8) return false;
 	
-	const char* split = strrchr(data, '$');
-	if (!split) return false;
-	
-	const char* split2 = strrchr(&split[0], '$');
-	
-	if (session->supports("CHUNK") && split2) {
-		char* filename = strndup(&data[5], &split2[0]-&data[5]);
-		char* off = strndup(&split2[1], &split[0]-&split2[1]);
-	
-		uint64_t offset = Samurai::Util::Convert::to_int64(off) - 1;
-		uint64_t length = Samurai::Util::Convert::to_int64(&split[1]);
-		
-		session->onGet(filename, offset, length);
-		
-		free(filename);
-		free(off);
-	} else {
-		char* filename = strndup(&data[5], &split[0]-&data[5]);
-		uint64_t offset = Samurai::Util::Convert::to_int64(&split[1]) - 1;
-		session->onGet(filename, offset, -1);
-		free(filename);
-	}
-	
+	const std::string_view request(&data[5], length - 5);
+
+	const size_t last = request.rfind('$');
+	if (last == std::string_view::npos) return false;
+
+	/* The one before it, where there are two: a plain $Get from a peer that has CHUNK
+	   has only the offset. */
+	const size_t first = session->supports("CHUNK") && last
+		? request.rfind('$', last - 1) : std::string_view::npos;
+	const bool chunked = first != std::string_view::npos;
+
+	const std::string filename(request.substr(0, chunked ? first : last));
+	const std::string from(chunked ? request.substr(first + 1, last - first - 1) : request.substr(last + 1));
+
+	const int64_t offset = Samurai::Util::Convert::to_int64(from) - 1;
+	const int64_t wanted = chunked ? Samurai::Util::Convert::to_int64(std::string(request.substr(last + 1))) : -1;
+	if (offset < 0) return false;
+
+	session->onGet(filename.c_str(), static_cast<uint64_t>(offset), wanted);
 	return true;
 }
 
