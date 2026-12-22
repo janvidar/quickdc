@@ -138,25 +138,25 @@ void QuickDC::FileSource::reachedOn(const std::string& hub_)
 	if (hub_.empty()) return;
 	hub = hubSettingsGroup(hub_);
 	reached = true;
-	unanswered.clear();
+	tried.clear();
 }
 
 void QuickDC::FileSource::onUnansweredOn(const std::string& hub_)
 {
 	reached = false;
 	elsewhere = true;
-	if (!isUnansweredOn(hub_)) unanswered.push_back(hub_);
+	tried.add(hub_);
 }
 
-bool QuickDC::FileSource::isUnansweredOn(std::string_view hub_) const
+void QuickDC::HubsTried::add(const std::string& hub)
 {
-	return std::any_of(unanswered.begin(), unanswered.end(),
-		[hub_](const std::string& tried) { return Samurai::Util::iequals(tried, hub_); });
+	if (!contains(hub)) hubs.push_back(hub);
 }
 
-void QuickDC::FileSource::forgetUnanswered()
+bool QuickDC::HubsTried::contains(std::string_view hub) const
 {
-	unanswered.clear();
+	return std::any_of(hubs.begin(), hubs.end(),
+		[hub](const std::string& tried) { return Samurai::Util::iequals(tried, hub); });
 }
 
 void QuickDC::FileSource::setAvailability(const char* indexes)

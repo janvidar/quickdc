@@ -9,6 +9,7 @@
 #include "quickdc.h"
 #include "api/subscription.h"
 #include "network/chunkmap.h"
+#include "network/filesource.h"
 #include <string.h>
 #include <stdlib.h>
 #include <samurai/timestamp.h>
@@ -427,6 +428,9 @@ class FilelistRequest {
 
 		bool matches(const char* hub, const char* cid) const;
 
+		/** The hubs asking through came to nothing on; the list stays filed under its own. */
+		inline HubsTried& getHubsTried() { return tried; }
+
 	public:
 		/** We are about to ask someone for this list. */
 		void onAttempt();
@@ -459,6 +463,7 @@ class FilelistRequest {
 		Samurai::TimeStamp lastAttempt;
 		size_t retryCount;
 		bool active;
+		HubsTried tried;
 };
 
 
@@ -495,6 +500,10 @@ class PendingRequest {
 		/** The hub the peer was asked through; empty until it has been. */
 		inline const std::string& getHubUrl() const { return hub; }
 		void setHubUrl(const char* url) { hub = url ? url : ""; }
+
+		/** Who was asked, and where in vain; of whichever kind this is. */
+		const char* getClientID() const;
+		HubsTried* getHubsTried() const;
 
 		/** Whether the peer has connected for this. */
 		inline bool haveArrived() const { return arrived; }
@@ -972,10 +981,10 @@ class QueueManager {
 		bool isPeerBusyWith(QueueFile* file, FileSource* source) const;
 
 		/**
-		 * The hub to ask this source through: where it was found, or any other its
-		 * user is on, leaving out those where asking came to nothing.
+		 * The hub to ask a user through: the one given, or any other they are on,
+		 * leaving out those tried in vain until no other is left.
 		 */
-		Hub* hubToAsk(const FileSource* source) const;
+		Hub* hubToAsk(const char* hubUrl, const char* cid, HubsTried& tried) const;
 
 		/** Whether a peer that has not connected is worth asking through another hub instead. */
 		bool shouldAskElsewhere(const PendingRequest* request, time_t now) const;

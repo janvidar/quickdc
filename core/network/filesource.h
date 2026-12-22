@@ -27,6 +27,17 @@
 
 namespace QuickDC {
 
+/** The hubs a peer was asked through without ever connecting. */
+class HubsTried {
+	public:
+		void add(const std::string& hub);
+		bool contains(std::string_view hub) const;
+		void clear() { hubs.clear(); }
+
+	private:
+		std::vector<std::string> hubs;
+};
+
 /**
  * A file source is basically a source for downloading a specific file.
  * This does not contain any information about the file itself.
@@ -173,10 +184,9 @@ class FileSource {
 		 */
 		void onUnansweredOn(const std::string& hub);
 
-		bool isUnansweredOn(std::string_view hub) const;
-
-		/** Every hub is worth asking through again. */
-		void forgetUnanswered();
+		/** The hubs asking through came to nothing on. */
+		inline HubsTried& getHubsTried() { return tried; }
+		inline const HubsTried& getHubsTried() const { return tried; }
 
 		/**
 		 * Which parts of the file this source has, as a PSR "PI" field. Kept
@@ -256,7 +266,7 @@ class FileSource {
 		bool absent = false;
 		bool reached = false;   // by way of 'hub'
 		bool elsewhere = false; // another hub is to be tried at once
-		std::vector<std::string> unanswered; // hubs asking through came to nothing on
+		HubsTried tried;
 		std::string availability; // PSR "PI" notation, empty if they have it all
 		double throughput;    // bytes per second, smoothed; 0 until a chunk arrives
 };

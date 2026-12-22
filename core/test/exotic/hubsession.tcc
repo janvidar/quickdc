@@ -5610,6 +5610,38 @@ EXO_TEST(hubsession_a_source_unanswered_on_one_hub_is_asked_on_the_other,
 	return 1;
 });
 
+/* A file list is asked for the same way, and stays filed under the hub it was opened on. */
+EXO_TEST(hubsession_a_file_list_unanswered_on_one_hub_is_asked_on_the_other,
+{
+	PeerOnTwoHubs peer;
+	if (!peer.ready()) EXO_SKIP("could not set up two hubs");
+
+	QuickDC::FilelistRequest* list = core->queue->requestFilelist(peer.firstUrl.c_str(), SOURCE_CID);
+	EXO_ASSERT(list != nullptr);
+	peer.forgetTraffic();
+
+	core->queue->process();
+	const bool first = pump([&] { return askedToConnect(peer.first); }, 2000);
+	const bool early = askedToConnect(peer.second);
+
+	peer.forgetTraffic();
+	NoWaitForOtherHub now;
+	core->queue->process();
+	const bool second = pump([&] { return askedToConnect(peer.second); }, 2000);
+	const bool again = askedToConnect(peer.first);
+	const bool filed = peer.firstUrl == list->getHubUrl();
+	const size_t failures = list->getRetryCount();
+	core->queue->removeFilelistRequest(list);
+
+	EXO_ASSERT(first);
+	EXO_ASSERT(!early);
+	EXO_ASSERT(second);
+	EXO_ASSERT(!again);
+	EXO_ASSERT(filed);
+	EXO_ASSERT_EQ_UINT(failures, 0u);
+	return 1;
+});
+
 /* Once the peer has connected, however slow it then is, the hub is not to blame. */
 EXO_TEST(hubsession_a_peer_that_connected_is_not_asked_through_another_hub,
 {

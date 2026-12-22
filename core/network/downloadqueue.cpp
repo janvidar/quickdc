@@ -416,6 +416,18 @@ QuickDC::PendingRequest::~PendingRequest()
 {
 }
 
+const char* QuickDC::PendingRequest::getClientID() const
+{
+	if (source) return source->getClientID();
+	return filelist ? filelist->getClientID() : 0;
+}
+
+QuickDC::HubsTried* QuickDC::PendingRequest::getHubsTried() const
+{
+	if (source) return &source->getHubsTried();
+	return filelist ? &filelist->getHubsTried() : 0;
+}
+
 double QuickDC::PendingRequest::elapsedSeconds() const
 {
 	const std::chrono::duration<double> spent =
@@ -1612,29 +1624,34 @@ void QuickDC::QueueManager::onPeerArrived(const char* token)
 	if (request->getSource()) request->getSource()->reachedOn(request->getHubUrl());
 }
 
-QuickDC::Hub* QuickDC::QueueManager::hubToAsk(const FileSource* source) const
+QuickDC::Hub* QuickDC::QueueManager::hubToAsk(const char* hubUrl, const char* cid, HubsTried& tried) const
 {
-	const auto passOver = [source](const Hub& hub)
+	const auto untried = [&]() -> Hub*
 	{
-		return hub.getUrl() && source->isUnansweredOn(hub.getUrl());
+		const auto passOver = [&tried](const Hub& hub) { return hub.getUrl() && tried.contains(hub.getUrl()); };
+
+		Hub* hub = core->hubs->getHubByUrl(hubUrl);
+		if (hub && hub->hasSourceUser(cid) && !passOver(*hub)) return hub;
+		return core->hubs->lookupUserByClientID(cid, passOver);
 	};
 
-	Hub* hub = core->hubs->getHubByUrl(source->getHubUrl());
-	if (hub && hub->hasSourceUser(source->getClientID()) && !passOver(*hub)) return hub;
+	if (Hub* hub = untried()) return hub;
 
-	return core->hubs->lookupUserByClientID(source->getClientID(), passOver);
+	/* The hubs left to try may have gone, leaving only those tried. */
+	tried.clear();
+	return untried();
 }
 
 bool QuickDC::QueueManager::shouldAskElsewhere(const PendingRequest* request, time_t now) const
 {
-	const FileSource* source = request->getSource();
+	const HubsTried* tried = request->getHubsTried();
 	const std::string& asked = request->getHubUrl();
-	if (!source || asked.empty() || request->haveArrived() || !core || !core->hubs) return false;
+	if (!tried || asked.empty() || request->haveArrived() || !core || !core->hubs) return false;
 	if (now - request->getTimeAdded().getInternalData() < otherHubTimeout) return false;
 
-	return core->hubs->lookupUserByClientID(source->getClientID(), [source, &asked](const Hub& hub)
+	return core->hubs->lookupUserByClientID(request->getClientID(), [tried, &asked](const Hub& hub)
 	{
-		return !hub.getUrl() || asked == hub.getUrl() || source->isUnansweredOn(hub.getUrl());
+		return !hub.getUrl() || asked == hub.getUrl() || tried->contains(hub.getUrl());
 	}) != 0;
 }
 
@@ -1760,8 +1777,7 @@ void QuickDC::QueueManager::expire()
 		QDBG("A peer never delivered what we asked for; giving up on that request");
 
 		/* No hub is left to try, so the next attempt starts over with all of them. */
-		FileSource* source = lookupRequest(dead[n].c_str())->getSource();
-		if (source) source->forgetUnanswered();
+		if (HubsTried* tried = lookupRequest(dead[n].c_str())->getHubsTried()) tried->clear();
 
 		onRequestFailed(dead[n].c_str());
 	}
@@ -1770,8 +1786,15 @@ void QuickDC::QueueManager::expire()
 		PendingRequest* request = lookupRequest(token.c_str());
 		QDBG("Nobody connected after being asked through '%s'; trying another hub", request->getHubUrl().c_str());
 
-		request->getSource()->onUnansweredOn(request->getHubUrl());
-		if (request->getFile()) request->getFile()->setSourceActive(request->getSource(), false);
+		if (FileSource* source = request->getSource())
+		{
+			source->onUnansweredOn(request->getHubUrl());
+			if (request->getFile()) request->getFile()->setSourceActive(source, false);
+		}
+		else
+		{
+			request->getHubsTried()->add(request->getHubUrl());
+		}
 		removeRequest(token.c_str());
 	}
 
@@ -1830,7 +1853,10 @@ void QuickDC::QueueManager::schedule()
 		/* Back off between attempts; this runs several times a second. */
 		if (!list->isReadyToRetry()) continue;
 
-		QuickDC::Hub* hub = core->hubs->getHubByUrl(list->getHubUrl());
+		QuickDC::Hub* hub = hubToAsk(list->getHubUrl(), list->getClientID(), list->getHubsTried());
+
+		/* On no hub at all: asked for where they were, so that it is counted. */
+		if (!hub) hub = core->hubs->getHubByUrl(list->getHubUrl());
 		if (!hub) continue;   /* not logged in there at the moment */
 
 		/* requestFilelist() turns these away; a queue saved before it did, or a
@@ -1842,6 +1868,7 @@ void QuickDC::QueueManager::schedule()
 
 		std::string token(created);
 		list->onAttempt();
+		lookupRequest(token.c_str())->setHubUrl(hub->getUrl());
 
 		if (!hub->connectUserByClientID(list->getClientID(), token.c_str()))
 		{
@@ -1877,13 +1904,7 @@ void QuickDC::QueueManager::schedule()
 				if (!source->isReadyToRetry()) continue;
 				if (!sourceIsUseful(file, source)) continue;
 
-				QuickDC::Hub* hub = hubToAsk(source);
-				if (!hub)
-				{
-					/* The hubs left to try may have gone, leaving only those tried. */
-					source->forgetUnanswered();
-					hub = hubToAsk(source);
-				}
+				QuickDC::Hub* hub = hubToAsk(source->getHubUrl(), source->getClientID(), source->getHubsTried());
 
 				/*
 				 * Where the source was found is not where the user has to be: a
