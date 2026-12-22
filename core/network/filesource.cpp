@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <algorithm>
 #include <string_view>
 #include <vector>
 
@@ -118,12 +119,44 @@ void QuickDC::FileSource::onAttempt()
 {
 	lastAttempt.reset();
 	absent = false;
+	elsewhere = false;
 }
 
 void QuickDC::FileSource::onAbsent()
 {
 	lastAttempt.reset();
 	absent = true;
+}
+
+void QuickDC::FileSource::foundOn(const char* hub_)
+{
+	if (hub_ && !reached) hub = hubSettingsGroup(hub_);
+}
+
+void QuickDC::FileSource::reachedOn(const std::string& hub_)
+{
+	if (hub_.empty()) return;
+	hub = hubSettingsGroup(hub_);
+	reached = true;
+	unanswered.clear();
+}
+
+void QuickDC::FileSource::onUnansweredOn(const std::string& hub_)
+{
+	reached = false;
+	elsewhere = true;
+	if (!isUnansweredOn(hub_)) unanswered.push_back(hub_);
+}
+
+bool QuickDC::FileSource::isUnansweredOn(std::string_view hub_) const
+{
+	return std::any_of(unanswered.begin(), unanswered.end(),
+		[hub_](const std::string& tried) { return Samurai::Util::iequals(tried, hub_); });
+}
+
+void QuickDC::FileSource::forgetUnanswered()
+{
+	unanswered.clear();
 }
 
 void QuickDC::FileSource::setAvailability(const char* indexes)
@@ -144,7 +177,7 @@ bool QuickDC::FileSource::getAvailability(uint64_t blockSize, uint64_t fileSize,
 
 bool QuickDC::FileSource::isReadyToRetry() const
 {
-	if (!retryCount && !absent) return true;
+	if (elsewhere || (!retryCount && !absent)) return true;
 
 	time_t now = Samurai::TimeStamp().getInternalData();
 	time_t last = lastAttempt.getInternalData();

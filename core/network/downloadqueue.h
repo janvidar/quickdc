@@ -62,6 +62,13 @@
 /** A peer that never came back with our data is forgotten after this long. */
 #define QUICKDC_REQUEST_TIMEOUT 120
 
+/**
+ * Seconds to wait for a peer to connect before asking it through another hub it is
+ * on. A hub that carries no connection requests need not say so, and only the last
+ * hub left to try is given the whole of QUICKDC_REQUEST_TIMEOUT.
+ */
+#define QUICKDC_OTHER_HUB_TIMEOUT 15
+
 /** The queue is flushed to disk at most this often while running. */
 #define QUICKDC_QUEUE_SAVE_INTERVAL 5
 
@@ -155,6 +162,7 @@ class FileSource;
 class LeafHashes;
 class QueueManager;
 class Core;
+class Hub;
 class QueueVerifier;
 class QueueXMLReader;
 
@@ -484,6 +492,14 @@ class PendingRequest {
 
 		inline const Samurai::TimeStamp& getTimeAdded() const { return added; }
 
+		/** The hub the peer was asked through; empty until it has been. */
+		inline const std::string& getHubUrl() const { return hub; }
+		void setHubUrl(const char* url) { hub = url ? url : ""; }
+
+		/** Whether the peer has connected for this. */
+		inline bool haveArrived() const { return arrived; }
+		inline void setArrived() { arrived = true; }
+
 		/**
 		 * How long ago this was asked for, in seconds.
 		 *
@@ -506,6 +522,8 @@ class PendingRequest {
 		FileSource* source;
 		FilelistRequest* filelist;
 		Samurai::TimeStamp added;
+		std::string hub;
+		bool arrived = false;
 		std::chrono::steady_clock::time_point asked;
 		bool reserved;
 		uint64_t offset;
@@ -864,6 +882,12 @@ class QueueManager {
 		 */
 		PendingRequest* lookupRequest(const char* token) const;
 
+		/** The peer asked for this has connected, so the hub it was asked through carries that. */
+		void onPeerArrived(const char* token);
+
+		/** For QUICKDC_OTHER_HUB_TIMEOUT, in seconds. */
+		void setOtherHubTimeout(time_t seconds) { otherHubTimeout = seconds; }
+
 		/**
 		 * Find the request we are waiting on from a given user.
 		 *
@@ -947,6 +971,15 @@ class QueueManager {
 		/** Whether a request on this file is already out to the peer this source names. */
 		bool isPeerBusyWith(QueueFile* file, FileSource* source) const;
 
+		/**
+		 * The hub to ask this source through: where it was found, or any other its
+		 * user is on, leaving out those where asking came to nothing.
+		 */
+		Hub* hubToAsk(const FileSource* source) const;
+
+		/** Whether a peer that has not connected is worth asking through another hub instead. */
+		bool shouldAskElsewhere(const PendingRequest* request, time_t now) const;
+
 		void clearRequestsFor(QueueFile*);
 		void removeRequest(const char* token);
 
@@ -990,6 +1023,7 @@ class QueueManager {
 		Samurai::TimeStamp lastSaved;
 
 		Samurai::TimeStamp lastSourceSearch;
+		time_t otherHubTimeout = QUICKDC_OTHER_HUB_TIMEOUT;
 		size_t searchRotation;
 
 		/* The burst requestSourceSearch() spends, kept apart from the rotation

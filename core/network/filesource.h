@@ -157,6 +157,28 @@ class FileSource {
 		void onAbsent();
 
 		/**
+		 * The user answered a search that went out on this hub. The hub becomes
+		 * the one they are asked through, unless they have already been reached
+		 * through another.
+		 */
+		void foundOn(const char* hub);
+
+		/** The user connected after being asked through this hub. */
+		void reachedOn(const std::string& hub);
+
+		/**
+		 * Asking through this hub came to nothing, and the user is on another one
+		 * that has not been tried. Says more about the hub than about the source, so
+		 * it is not counted as a failure and the other may be asked at once.
+		 */
+		void onUnansweredOn(const std::string& hub);
+
+		bool isUnansweredOn(std::string_view hub) const;
+
+		/** Every hub is worth asking through again. */
+		void forgetUnanswered();
+
+		/**
 		 * Which parts of the file this source has, as a PSR "PI" field. Kept
 		 * as it arrived, since decoding needs a block size we may not know yet.
 		 */
@@ -232,6 +254,9 @@ class FileSource {
 		Samurai::TimeStamp lastSeen; // expire this after ~30 days.
 		Samurai::TimeStamp lastAttempt; // not persisted; a restart may retry at once.
 		bool absent = false;
+		bool reached = false;   // by way of 'hub'
+		bool elsewhere = false; // another hub is to be tried at once
+		std::vector<std::string> unanswered; // hubs asking through came to nothing on
 		std::string availability; // PSR "PI" notation, empty if they have it all
 		double throughput;    // bytes per second, smoothed; 0 until a chunk arrives
 };

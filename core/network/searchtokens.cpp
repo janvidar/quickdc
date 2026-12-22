@@ -51,7 +51,7 @@ void QuickDC::SearchTokens::remember(const char* token)
 
 	/* Drawn for every search, whether or not its hub will be told it: the hub
 	   decides that, and a key nobody asked with is never used. */
-	tokens.push_back({ token, SUDP::drawKey() });
+	tokens.push_back({ token, SUDP::drawKey(), {} });
 
 	/* The oldest goes. A reply arrives seconds after the search that asked for it,
 	   so the ones that have fallen off the end are ones nothing will answer. */
@@ -62,10 +62,40 @@ void QuickDC::SearchTokens::remember(const char* token)
 
 bool QuickDC::SearchTokens::issued(const char* token) const
 {
-	if (!token || !*token) return false;
+	return answered(token).has_value();
+}
 
-	return std::find_if(tokens.begin(), tokens.end(),
-		[token](const Search& search) { return search.token == token; }) != tokens.end();
+
+std::string QuickDC::SearchTokens::tokenFor(const char* token, const std::string& hubUrl)
+{
+	if (!token) return std::string();
+
+	const auto search = std::find_if(tokens.begin(), tokens.end(),
+		[token](const Search& remembered) { return remembered.token == token; });
+	if (search == tokens.end() || hubUrl.empty()) return token;
+
+	auto hub = std::find(search->hubs.begin(), search->hubs.end(), hubUrl);
+	if (hub == search->hubs.end()) hub = search->hubs.insert(hub, hubUrl);
+
+	return search->token + '.' + std::to_string(hub - search->hubs.begin());
+}
+
+
+std::optional<QuickDC::SearchTokens::Answered> QuickDC::SearchTokens::answered(const char* token) const
+{
+	if (!token || !*token) return std::nullopt;
+
+	const std::string_view quoted(token);
+	for (const Search& search : tokens)
+	{
+		if (quoted == search.token) return Answered{ search.token, std::string() };
+		if (!quoted.starts_with(search.token)) continue;
+
+		for (size_t n = 0; n < search.hubs.size(); n++)
+			if (quoted.substr(search.token.size()) == '.' + std::to_string(n))
+				return Answered{ search.token, search.hubs[n] };
+	}
+	return std::nullopt;
 }
 
 

@@ -119,7 +119,8 @@ QuickDC::Hub* QuickDC::HubManager::lookupUser(const char* id) {
 }
 
 
-QuickDC::Hub* QuickDC::HubManager::lookupUserByClientID(const char* cid) {
+QuickDC::Hub* QuickDC::HubManager::lookupUserByClientID(const char* cid,
+                                                        const std::function<bool(const Hub&)>& passOver) {
 	if (!cid) return 0;
 
 	for (size_t i = 0; i < hubs.size(); i++)
@@ -128,7 +129,7 @@ QuickDC::Hub* QuickDC::HubManager::lookupUserByClientID(const char* cid) {
 		if (!hub->session || !hub->session->isLoggedIn()) continue;
 
 		QuickDC::UserManager* users = hub->session->getUserManager();
-		if (users && users->getUserByClientID(cid)) return hub;
+		if (users && users->getUserByClientID(cid) && !(passOver && passOver(*hub))) return hub;
 	}
 	return 0;
 }
@@ -158,7 +159,8 @@ QuickDC::Hub* QuickDC::HubManager::lookupUserByNick(const char* nick) {
  * is the one the reply will quote.
  *
  * One token however many hubs it goes to: the same search is being asked in several
- * places, and a reply from any of them answers it.
+ * places, and a reply from any of them answers it. Each is given a form of its own;
+ * see SearchTokens::tokenFor().
  */
 void QuickDC::HubManager::rememberSearchToken(QuickDC::Share::SearchRequest* request) {
 	QuickDC::SearchTokens* tokens = core.searchTokens;

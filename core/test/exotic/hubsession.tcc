@@ -4303,7 +4303,8 @@ EXO_TEST(hubsession_a_search_in_the_clear_carries_no_key,
 	std::string line;
 	EXO_ASSERT(s.hub.nextLine(line));
 	EXO_ASSERT(line.compare(0, 5, "BSCH ") == 0);
-	EXO_ASSERT(infField(line, "TO") == token);
+	const auto answered = core->searchTokens->answered(infField(line, "TO").c_str());
+	EXO_ASSERT(answered && answered->token == token);
 	EXO_ASSERT(infField(line, "KY").empty());
 	return 1;
 });
@@ -5443,6 +5444,191 @@ EXO_TEST(hubsession_a_source_that_moved_hubs_is_asked_where_it_is,
 	EXO_ASSERT(askedToConnect(second));
 	EXO_ASSERT(second.received.find("CCCC") != std::string::npos);
 	EXO_ASSERT(!askedToConnect(first));
+	return 1;
+});
+
+namespace {
+
+/* Two hubs, one peer on both of them: the first carries nothing, the second does. */
+class PeerOnTwoHubs {
+	public:
+		bool ready()
+		{
+			if (!first.listen() || !second.listen()) return false;
+			firstUrl = "adc://127.0.0.1:" + std::to_string(first.port());
+			secondUrl = "adc://127.0.0.1:" + std::to_string(second.port());
+			Samurai::IO::Net::URL a(firstUrl);
+			Samurai::IO::Net::URL b(secondUrl);
+			uiA = std::make_unique<QuickDC::Hub>(*core, &listener, &a);
+			uiB = std::make_unique<QuickDC::Hub>(*core, &listener, &b);
+			return joined(first, *uiA, "AAAA", "BBBB") && joined(second, *uiB, "AAAB", "CCCC");
+		}
+
+		void forgetTraffic()
+		{
+			for (FakeHub* hub : { &first, &second })
+			{
+				hub->drain();
+				hub->received.clear();
+			}
+		}
+
+		/* The token 'hub' was given with the last search sent to it. */
+		std::string searchToken(FakeHub& hub)
+		{
+			pump([&] { hub.drain(); return hub.received.find("BSCH") != std::string::npos; }, 2000);
+			const size_t search = hub.received.find("BSCH");
+			const size_t at = search == std::string::npos ? search : hub.received.find(" TO", search);
+			if (at == std::string::npos) return std::string();
+			return hub.received.substr(at + 3, hub.received.find_first_of(" \n", at + 3) - at - 3);
+		}
+
+		/* The peer's answer by UDP, which names neither hub but by the token. */
+		void answers(const std::string& token)
+		{
+			const std::string line = std::string("URES ") + SOURCE_CID + " FNqueued.bin SI65536 SL1 TR"
+				+ SOURCE_TTH + " TO" + token + "\n";
+			Samurai::IO::Net::InetAddress address("127.0.0.1");
+			Samurai::IO::Net::InetSocketAddress from(address, 1412);
+			Samurai::IO::Net::DatagramPacket packet(reinterpret_cast<const uint8_t*>(line.data()), line.size());
+			packet.setAddress(&from);
+			ADC::DatagramHandler::onDatagram(*core, nullptr, &packet);
+		}
+
+		Listener listener;
+		FakeHub first;
+		FakeHub second;
+		std::string firstUrl;
+		std::string secondUrl;
+		std::unique_ptr<QuickDC::Hub> uiA;
+		std::unique_ptr<QuickDC::Hub> uiB;
+
+	private:
+		static bool joined(FakeHub& hub, QuickDC::Hub& ui, const char* us, const char* them)
+		{
+			ui.connect();
+			if (!hub.accepted() || loginOn(hub, us).empty()) return false;
+			hub.send(std::string("BINF ") + them + " ID" + SOURCE_CID + " NIboth SS1024 SL3 I4192.0.2.7 U41412");
+			return pump([&] { return ui.hasSourceUser(SOURCE_CID); }, 2000);
+		}
+};
+
+/* Has the queue give up on a hub at once, and puts the real wait back on scope exit. */
+struct NoWaitForOtherHub {
+	NoWaitForOtherHub() { core->queue->setOtherHubTimeout(0); }
+	~NoWaitForOtherHub() { core->queue->setOtherHubTimeout(QUICKDC_OTHER_HUB_TIMEOUT); }
+};
+
+}
+
+/*
+ * A UDP answer is from the hub the search reached the peer through, not the first
+ * hub the peer is on, which may be one that carries no searches or connections.
+ */
+EXO_TEST(hubsession_a_udp_answer_is_from_the_hub_that_carried_the_search,
+{
+	PeerOnTwoHubs peer;
+	if (!peer.ready()) EXO_SKIP("could not set up two hubs");
+
+	QuickDC::QueueFile* file = core->queue->add(scratch("queued.bin").c_str(), SOURCE_TTH, 64 * 1024);
+	EXO_ASSERT(file != nullptr);
+	peer.forgetTraffic();
+
+	QuickDC::Share::SearchRequest request(QuickDC::Share::SearchRequest::SizeAny, 0, SOURCE_TTH, "srcTWOHUBS", 0);
+	EXO_ASSERT_EQ_UINT(core->hubs->searchAllHubs(&request), 2u);
+	const std::string token = peer.searchToken(peer.second);
+	EXO_ASSERT(!token.empty());
+	EXO_ASSERT(token != peer.searchToken(peer.first));
+	peer.answers(token);
+
+	const bool found = file->countSources() == 1;
+	const bool there = found && peer.secondUrl == file->getSource(0)->getHubUrl();
+	core->queue->process();
+	const bool asked = pump([&] { return askedToConnect(peer.second); }, 2000);
+	const bool wrong = askedToConnect(peer.first);
+	core->queue->remove(file);
+
+	EXO_ASSERT(found);
+	EXO_ASSERT(there);
+	EXO_ASSERT(asked);
+	EXO_ASSERT(!wrong);
+	return 1;
+});
+
+/* An answer through another hub moves a source there that was never reached where it was. */
+EXO_TEST(hubsession_an_answer_moves_a_source_to_the_hub_that_carried_it,
+{
+	PeerOnTwoHubs peer;
+	if (!peer.ready()) EXO_SKIP("could not set up two hubs");
+
+	QueuedFromSource queued(peer.firstUrl);
+	peer.forgetTraffic();
+	QuickDC::Share::SearchRequest request(QuickDC::Share::SearchRequest::SizeAny, 0, SOURCE_TTH, "srcMOVES", 0);
+	core->hubs->searchAllHubs(&request);
+	peer.answers(peer.searchToken(peer.second));
+
+	EXO_ASSERT_EQ_UINT(queued.file->countSources(), 1u);
+	EXO_ASSERT(peer.secondUrl == queued.source()->getHubUrl());
+
+	queued.source()->reachedOn(peer.secondUrl);
+	peer.answers(peer.searchToken(peer.first));
+	EXO_ASSERT(peer.secondUrl == queued.source()->getHubUrl());
+	return 1;
+});
+
+/* A hub that drops connection requests says nothing, so the next one is tried by itself. */
+EXO_TEST(hubsession_a_source_unanswered_on_one_hub_is_asked_on_the_other,
+{
+	PeerOnTwoHubs peer;
+	if (!peer.ready()) EXO_SKIP("could not set up two hubs");
+
+	QueuedFromSource queued(peer.firstUrl);
+	peer.forgetTraffic();
+
+	core->queue->process();
+	EXO_ASSERT(pump([&] { return askedToConnect(peer.first); }, 2000));
+	EXO_ASSERT(!askedToConnect(peer.second));
+
+	/* Not before its time. */
+	core->queue->process();
+	pump([] { return false; }, 50);
+	EXO_ASSERT(!askedToConnect(peer.second));
+
+	peer.forgetTraffic();
+	NoWaitForOtherHub now;
+	core->queue->process();
+	EXO_ASSERT(pump([&] { return askedToConnect(peer.second); }, 2000));
+	EXO_ASSERT(!askedToConnect(peer.first));
+	EXO_ASSERT_EQ_UINT(queued.source()->getRetryCount(), 0u);
+
+	/* No hub is left, so this one gets the whole wait. */
+	peer.forgetTraffic();
+	core->queue->process();
+	pump([] { return false; }, 50);
+	EXO_ASSERT(!askedToConnect(peer.first));
+	EXO_ASSERT(!askedToConnect(peer.second));
+	return 1;
+});
+
+/* Once the peer has connected, however slow it then is, the hub is not to blame. */
+EXO_TEST(hubsession_a_peer_that_connected_is_not_asked_through_another_hub,
+{
+	PeerOnTwoHubs peer;
+	if (!peer.ready()) EXO_SKIP("could not set up two hubs");
+
+	QueuedFromSource queued(peer.firstUrl);
+	peer.forgetTraffic();
+	core->queue->process();
+	EXO_ASSERT(pump([&] { return askedToConnect(peer.first); }, 2000));
+
+	QuickDC::PendingRequest* request = core->queue->lookupRequestBySource(peer.firstUrl.c_str(), SOURCE_CID);
+	EXO_ASSERT(request != nullptr);
+	core->queue->onPeerArrived(request->getToken());
+
+	NoWaitForOtherHub now;
+	core->queue->process();
+	pump([] { return false; }, 50);
+	EXO_ASSERT(!askedToConnect(peer.second));
 	return 1;
 });
 

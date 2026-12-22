@@ -1603,6 +1603,41 @@ QuickDC::PendingRequest* QuickDC::QueueManager::lookupRequestBySource(const char
 	return 0;
 }
 
+void QuickDC::QueueManager::onPeerArrived(const char* token)
+{
+	PendingRequest* request = lookupRequest(token);
+	if (!request) return;
+
+	request->setArrived();
+	if (request->getSource()) request->getSource()->reachedOn(request->getHubUrl());
+}
+
+QuickDC::Hub* QuickDC::QueueManager::hubToAsk(const FileSource* source) const
+{
+	const auto passOver = [source](const Hub& hub)
+	{
+		return hub.getUrl() && source->isUnansweredOn(hub.getUrl());
+	};
+
+	Hub* hub = core->hubs->getHubByUrl(source->getHubUrl());
+	if (hub && hub->hasSourceUser(source->getClientID()) && !passOver(*hub)) return hub;
+
+	return core->hubs->lookupUserByClientID(source->getClientID(), passOver);
+}
+
+bool QuickDC::QueueManager::shouldAskElsewhere(const PendingRequest* request, time_t now) const
+{
+	const FileSource* source = request->getSource();
+	const std::string& asked = request->getHubUrl();
+	if (!source || asked.empty() || request->haveArrived() || !core || !core->hubs) return false;
+	if (now - request->getTimeAdded().getInternalData() < otherHubTimeout) return false;
+
+	return core->hubs->lookupUserByClientID(source->getClientID(), [source, &asked](const Hub& hub)
+	{
+		return !hub.getUrl() || asked == hub.getUrl() || source->isUnansweredOn(hub.getUrl());
+	}) != 0;
+}
+
 void QuickDC::QueueManager::onRequestFailed(const char* token, bool unavailable)
 {
 	PendingRequest* request = lookupRequest(token);
@@ -1709,18 +1744,35 @@ void QuickDC::QueueManager::expire()
 	 * only the ones that never got that far are timed out here.
 	 */
 	std::vector<std::string> dead;
+	std::vector<std::string> unanswered;
 	for (std::map<std::string, PendingRequest*>::iterator it = pending.begin(); it != pending.end(); it++)
 	{
 		PendingRequest* request = (*it).second;
 		if (request->haveReservation()) continue;
 
-		if (now - request->getTimeAdded().getInternalData() > QUICKDC_REQUEST_TIMEOUT)
+		if (shouldAskElsewhere(request, now))
+			unanswered.push_back((*it).first);
+		else if (now - request->getTimeAdded().getInternalData() > QUICKDC_REQUEST_TIMEOUT)
 			dead.push_back((*it).first);
 	}
 	for (size_t n = 0; n < dead.size(); n++)
 	{
 		QDBG("A peer never delivered what we asked for; giving up on that request");
+
+		/* No hub is left to try, so the next attempt starts over with all of them. */
+		FileSource* source = lookupRequest(dead[n].c_str())->getSource();
+		if (source) source->forgetUnanswered();
+
 		onRequestFailed(dead[n].c_str());
+	}
+	for (const std::string& token : unanswered)
+	{
+		PendingRequest* request = lookupRequest(token.c_str());
+		QDBG("Nobody connected after being asked through '%s'; trying another hub", request->getHubUrl().c_str());
+
+		request->getSource()->onUnansweredOn(request->getHubUrl());
+		if (request->getFile()) request->getFile()->setSourceActive(request->getSource(), false);
+		removeRequest(token.c_str());
 	}
 
 	/* File list requests that went nowhere, or that nobody will serve. */
@@ -1825,7 +1877,13 @@ void QuickDC::QueueManager::schedule()
 				if (!source->isReadyToRetry()) continue;
 				if (!sourceIsUseful(file, source)) continue;
 
-				QuickDC::Hub* hub = core->hubs->getHubByUrl(source->getHubUrl());
+				QuickDC::Hub* hub = hubToAsk(source);
+				if (!hub)
+				{
+					/* The hubs left to try may have gone, leaving only those tried. */
+					source->forgetUnanswered();
+					hub = hubToAsk(source);
+				}
 
 				/*
 				 * Where the source was found is not where the user has to be: a
@@ -1835,15 +1893,10 @@ void QuickDC::QueueManager::schedule()
 				 * looked for again after the retry interval, and only giving up on
 				 * a user nobody has seen for a month forgets them.
 				 */
-				if (!hub || !hub->hasSourceUser(source->getClientID()))
+				if (!hub)
 				{
-					QuickDC::Hub* elsewhere = core->hubs->lookupUserByClientID(source->getClientID());
-					if (!elsewhere)
-					{
-						source->onAbsent();
-						continue;
-					}
-					hub = elsewhere;
+					source->onAbsent();
+					continue;
 				}
 
 				if (hub->isLocalUser(source->getClientID())) continue;
@@ -1863,6 +1916,7 @@ void QuickDC::QueueManager::schedule()
 				 * failures.
 				 */
 				source->onAttempt();
+				lookupRequest(token.c_str())->setHubUrl(hub->getUrl());
 
 				if (!hub->connectUserByClientID(source->getClientID(), token.c_str()))
 				{

@@ -174,9 +174,14 @@ void ADC::DatagramHandler::onSearchResult(QuickDC::Core& core_, ADC::Command* cm
 	QuickDC::Core* core = &core_;
 	if (!core->hubs) return;
 
-	/* Nothing says which hub the search went out on, and the CID is globally
-	   unique, so any hub the sender is on will reach them. */
-	QuickDC::Hub* hub = core->hubs->lookupUserByClientID(cid);
+	/*
+	 * The hub the search reached them through, which its token says. The first
+	 * one they are on may be one that carries neither searches nor connections,
+	 * so it is only the guess for an answer that does not say.
+	 */
+	const auto answered = core->searchTokens ? core->searchTokens->answered(token) : std::nullopt;
+	QuickDC::Hub* hub = answered ? core->hubs->getHubByUrl(answered->hubUrl.c_str()) : 0;
+	if (!hub || !hub->hasSourceUser(cid)) hub = core->hubs->lookupUserByClientID(cid);
 	if (!hub)
 	{
 		QDBG("Ignoring a UDP search result from '%s', who is not on any hub we are on", cid);
@@ -191,7 +196,8 @@ void ADC::DatagramHandler::onSearchResult(QuickDC::Core& core_, ADC::Command* cm
 	size_t slots  = (s_slots) ? static_cast<size_t>(Samurai::Util::Convert::to_int32(s_slots)) : 0;
 
 	QuickDC::Share::SearchResult* result =
-		new QuickDC::Share::SearchResult(filename, size, slots, tth, depth, token);
+		new QuickDC::Share::SearchResult(filename, size, slots, tth, depth,
+			answered ? answered->token.c_str() : token);
 
 	/* Borrowed from the user manager; the cast is because SearchResult stores
 	   a mutable pointer. */

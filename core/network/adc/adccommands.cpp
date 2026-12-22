@@ -9,6 +9,8 @@
 #include "network/adc/adccommands.h"
 #include "network/adc/cid.h"
 #include "network/keyprint.h"
+#include "api/core.h"
+#include "network/searchtokens.h"
 
 /*****************************************************************************/
 /*****************************************************************************/
@@ -529,8 +531,11 @@ bool ADC::CmdResult::invoke(ADC::Command* cmd) {
 	size_t depth  = (s_depth) ? static_cast<size_t>(Samurai::Util::Convert::to_int32(s_depth)) : 0;
 	size_t slots  = (s_slots) ? static_cast<size_t>(Samurai::Util::Convert::to_int32(s_slots)) : 0;
 
-	QuickDC::Share::SearchResult* result =
-		new QuickDC::Share::SearchResult(filename, size, slots, tth, depth, token);
+	const QuickDC::SearchTokens* tokens = session->getCore().searchTokens;
+	const auto answered = tokens ? tokens->answered(token) : std::nullopt;
+
+	QuickDC::Share::SearchResult* result = new QuickDC::Share::SearchResult(
+		filename, size, slots, tth, depth, answered ? answered->token.c_str() : token);
 
 	/*
 	 * The user manager owns the user; the search result only borrows it. The

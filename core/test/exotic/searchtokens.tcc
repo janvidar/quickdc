@@ -169,6 +169,29 @@ EXO_TEST(searchtokens_remembering_one_twice_records_it_once,
 	return 1;
 });
 
+/* Each hub's form of a token answers the same search, and says which hub it was. */
+EXO_TEST(searchtokens_an_answer_says_which_hub_carried_the_search,
+{
+	QuickDC::SearchTokens tokens;
+	tokens.remember("srcABCDEFGH");
+
+	const std::string a = tokens.tokenFor("srcABCDEFGH", "adc://a.example:411");
+	const std::string b = tokens.tokenFor("srcABCDEFGH", "adc://b.example:411");
+	EXO_ASSERT(a != b);
+	EXO_ASSERT(tokens.tokenFor("srcABCDEFGH", "adc://a.example:411") == a);
+	EXO_ASSERT_EQ_UINT(tokens.outstanding(), 1u);
+
+	EXO_ASSERT(tokens.issued(b.c_str()));
+	EXO_ASSERT(tokens.answered(b.c_str())->token == "srcABCDEFGH");
+	EXO_ASSERT(tokens.answered(b.c_str())->hubUrl == "adc://b.example:411");
+	EXO_ASSERT(tokens.answered("srcABCDEFGH")->hubUrl.empty());
+
+	EXO_ASSERT(!tokens.issued("srcABCDEFGH.2"));
+	EXO_ASSERT(!tokens.issued("srcABCDEFGH."));
+	EXO_ASSERT(tokens.tokenFor("unknown", "adc://a.example:411") == "unknown");
+	return 1;
+});
+
 /* Nothing is not a token. */
 EXO_TEST(searchtokens_remembering_nothing_records_nothing,
 {

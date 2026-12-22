@@ -256,6 +256,7 @@ void ADC::ClientSession::onINF(const char* cid, const char* remote_token)
 		if (token.empty()) token = job;
 		download_approved = true;
 		QDBG("This connection is for a queued download (token=%s)", token.c_str());
+		queue->onPeerArrived(job);
 	}
 
 	if (download_approved)

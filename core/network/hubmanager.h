@@ -9,6 +9,7 @@
 #include <samurai/timer.h>
 
 #include <chrono>
+#include <functional>
 #include <vector>
 
 namespace Samurai { namespace IO { namespace Net { class Socket; } } }
@@ -60,9 +61,11 @@ class HubManager : public Samurai::TimerListener {
 		Hub* lookupUser(const char* id);
 
 		/**
-		 * Returns a hub where the given client ID is online, or 0.
+		 * Returns a hub where the given client ID is online, or 0, leaving out
+		 * any that 'passOver' answers true for.
 		 */
-		Hub* lookupUserByClientID(const char* cid);
+		Hub* lookupUserByClientID(const char* cid,
+		                          const std::function<bool(const Hub&)>& passOver = nullptr);
 
 		/**
 		 * Returns the hub we are logged in to at the given URL, or 0.

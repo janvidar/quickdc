@@ -919,7 +919,11 @@ void ADC::HubSession::onSearchResult(QuickDC::Share::SearchResult* result)
 			if (!qfile->getSize() && result->getSize())
 				qfile->setSize(result->getSize());
 
-			if (!qfile->findSource(hubUrl, cid))
+			if (QuickDC::FileSource* known = qfile->findSource(hubUrl, cid))
+			{
+				known->foundOn(hubUrl);
+			}
+			else
 			{
 				/* adc://host:port/{cid}/TTH:{root} - see filesource.h */
 				std::string name("TTH:");
@@ -1402,7 +1406,12 @@ void ADC::HubSession::sendSearchRequest(QuickDC::Share::SearchRequest* request)
 		}
 	}
 
-	if (request->getToken()) cmd->addArgument("TO", request->getToken());
+	if (request->getToken())
+	{
+		QuickDC::SearchTokens* tokens = getCore().searchTokens;
+		cmd->addArgument("TO", tokens && hub && hub->getUrl()
+			? tokens->tokenFor(request->getToken(), hub->getUrl()) : std::string(request->getToken()));
+	}
 
 	const std::string key = searchReplyKey(request);
 	if (!key.empty()) cmd->addArgument("KY", key);

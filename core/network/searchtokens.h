@@ -14,6 +14,8 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+#include <vector>
 
 /*
  * How many searches are remembered.
@@ -60,8 +62,26 @@ class SearchTokens
 		 */
 		void remember(const char* token);
 
-		/** Whether this is a token from a search still remembered. */
+		/** Whether this is a token from a search still remembered, a hub's own form of one included. */
 		bool issued(const char* token) const;
+
+		/**
+		 * The form of a remembered token to give one hub, so that an answer quoting
+		 * it says which hub the search reached the answerer through. A UDP answer
+		 * says so in no other way.
+		 *
+		 * @return the token as it is when the search is not remembered.
+		 */
+		std::string tokenFor(const char* token, const std::string& hubUrl);
+
+		struct Answered
+		{
+			std::string token;  /**< as the search was issued or remembered with. */
+			std::string hubUrl; /**< empty when the answer does not say. */
+		};
+
+		/** What an answer quoting this token answers, or nothing for no search of ours. */
+		std::optional<Answered> answered(const char* token) const;
 
 		/**
 		 * The key a search's UDP answers are to be sealed with, as KY carries it,
@@ -85,6 +105,7 @@ class SearchTokens
 		{
 			std::string token;
 			std::optional<SUDP::Key> key;
+			std::vector<std::string> hubs;
 		};
 
 		/* In the order they were issued, so the oldest is the one to drop. */
