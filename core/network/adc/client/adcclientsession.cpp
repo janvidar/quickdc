@@ -364,7 +364,7 @@ void ADC::ClientSession::traversalFailed(const char* why)
 	if (dial == ADC::PeerDial::Out || isEstablished()) return;
 	dial = ADC::PeerDial::Out;
 
-	if (auto* hub = dynamic_cast<ADC::HubSession*>(hubsession))
+	if (auto* hub = dynamic_cast<ADC::HubSession*>(hubsession.get()))
 		hub->onTraversalFailed(remote_sid.c_str(), why);
 
 	/* Nothing will arrive for this request now; the queue may try the source again. */

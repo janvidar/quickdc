@@ -113,6 +113,8 @@ DC::HubSession::~HubSession()
 	 */
 	session->write();
 
+	if (getCore().securityManager) getCore().securityManager->revoke(this);
+
 	delete users;
 	delete proxy;
 	delete infoTimer;

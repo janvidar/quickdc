@@ -10,6 +10,7 @@
    happen to have included them first. */
 #include <samurai/io/net/tlsfactory.h>
 
+#include <memory>
 #include <optional>
 #include <stdint.h>
 #include <string>
@@ -34,7 +35,7 @@ namespace Share {
 class HubSession {
 	public:
 		HubSession(Hub* ui) : hub(ui), reconnect_time(-1), established(0) { }
-		virtual ~HubSession() { }
+		virtual ~HubSession() { *self = nullptr; }
 
 		HubSession(const HubSession&) = delete;
 		HubSession& operator=(const HubSession&) = delete;
@@ -389,6 +390,24 @@ class HubSession {
 		time_t established;
 		
 	friend class HubManager;
+
+	private:
+		/* Emptied as this goes, for whoever still holds a HubSessionRef. */
+		std::shared_ptr<HubSession*> self = std::make_shared<HubSession*>(this);
+		friend class HubSessionRef;
+};
+
+/** A hub session held by what may outlive it, as a peer connection does; null once it is gone. */
+class HubSessionRef {
+	public:
+		HubSessionRef(HubSession* session = nullptr) : held(session ? session->self : nullptr) { }
+
+		HubSession* get() const { return held ? *held : nullptr; }
+		operator HubSession*() const { return get(); }
+		HubSession* operator->() const { return get(); }
+
+	private:
+		std::shared_ptr<HubSession*> held;
 };
 
 }

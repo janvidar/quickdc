@@ -42,6 +42,9 @@
 #include "spareport.h"
 #include "network/adc/adccommon.h"
 #include "network/adc/client/adchubsession.h"
+#include "network/adc/client/adcclientsession.h"
+#include "network/connectionmanager.h"
+#include "network/securitymanager.h"
 #include "network/user.h"
 #include "network/usermanager.h"
 #include "config/preferences.h"
@@ -5971,5 +5974,42 @@ EXO_TEST(hubsession_a_refused_traversal_meets_a_late_peer,
 	EXO_ASSERT(other.nextLine(line));
 	EXO_ASSERT(line.compare(0, 5, "CSUP ") == 0);
 	EXO_ASSERT(s.listener.errors.empty());
+	return 1;
+});
+
+/*
+ * A peer connection outlives the hub it was arranged on. What it has to say
+ * afterwards - that it failed, whose list it was for - goes nowhere rather than
+ * to a hub session that is gone.
+ */
+EXO_TEST(hubsession_a_peer_connection_outlives_its_hub,
+{
+	setRequireEncryption(false);
+
+	FakeHub peer;
+	if (!peer.listen()) EXO_SKIP("could not listen on a loopback port");
+	const std::string cid(39, 'B');
+	{
+		Session s;
+		if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+		EXO_ASSERT(s.ready && s.login());
+		s.say("BINF BBBB ID" + cid + " NIpeer I4127.0.0.1 SUTCP4");
+		s.say("DCTM BBBB AAAA ADC/1.0 " + std::to_string(peer.port()) + " OUTLIVES");
+		EXO_ASSERT(peer.accepted());
+		EXO_ASSERT(core->securityManager->isAuthorized(QuickDC::Clearance::ADC, nullptr, nullptr,
+			cid.c_str(), "OUTLIVES"));
+	}
+
+	auto* connection = dynamic_cast<ADC::ClientSession*>(core->connections->first());
+	EXO_ASSERT(connection != nullptr);
+	EXO_ASSERT(connection && connection->hubUrl() == nullptr);
+
+	/* Nor does it leave behind leave to connect. */
+	EXO_ASSERT(!core->securityManager->isAuthorized(QuickDC::Clearance::ADC, nullptr, nullptr,
+		cid.c_str(), "OUTLIVES"));
+
+	peer.peer.reset();
+	EXO_ASSERT(pump([] { return core->connections->size() == 0; }));
+	forgetEncryptionSetting();
 	return 1;
 });

@@ -12,6 +12,7 @@
 #include <string>
 #include "network/clientsession.h"
 #include "network/connection.h"
+#include "network/hubsession.h"
 #include <samurai/io/net/socketevent.h>
 #include <samurai/timer.h>
 #include <memory>
@@ -167,7 +168,7 @@ class ClientSession :
 		std::set<std::string> extensions;
 		enum State state;
 		DC::CommandProxy* proxy;
-		QuickDC::HubSession* hubsession;
+		QuickDC::HubSessionRef hubsession;
 		
 	protected: /* transfer related */
 

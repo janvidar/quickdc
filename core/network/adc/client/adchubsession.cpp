@@ -330,6 +330,8 @@ ADC::HubSession::~HubSession()
 
 	QDBG("~HubSession()");
 
+	if (getCore().securityManager) getCore().securityManager->revoke(this);
+
 	delete users;
 	delete infoTimer;
 	delete proxy;

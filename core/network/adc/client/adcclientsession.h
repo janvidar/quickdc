@@ -13,6 +13,7 @@
 #include <string>
 #include "network/clientsession.h"
 #include "network/connection.h"
+#include "network/hubsession.h"
 #include "network/adc/adccommon.h"
 #include <samurai/io/net/socketevent.h>
 #include <samurai/timer.h>
@@ -82,6 +83,9 @@ class ClientSession :
 		virtual ~ClientSession();
 		
 		void setHubSession(QuickDC::HubSession* hubsession) { this->hubsession = hubsession; }
+
+		/** The canonical URL of the hub this peer was found on, or 0. */
+		const char* hubUrl() const;
 		void initialize();
 		
 		void onStartServer() override;
@@ -187,7 +191,7 @@ class ClientSession :
 		std::set<std::string> extensions;
 		enum State state;
 		ADC::CommandProxy* proxy;
-		QuickDC::HubSession* hubsession;
+		QuickDC::HubSessionRef hubsession;
 		
 		/*
 		 * Empty where nobody named one. Neither a SID nor a token nor a CID has
@@ -231,9 +235,6 @@ class ClientSession :
 		 * does not block that part of the file for the rest of the run.
 		 */
 		void abandonDownload();
-
-		/** The canonical URL of the hub this peer was found on, or 0. */
-		const char* hubUrl() const;
 
 		QuickDC::Transfer* transfer;
 		Samurai::IO::File* file;
