@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <stdlib.h>
 #include <string.h>
+#include <utility>
 
 namespace {
 
@@ -384,6 +385,7 @@ QuickDC::BoardIndex::remember(const std::string& hubUrl,
 
 	Cached& state = cached[key];
 	state.hubUrl = hubUrl;
+	state.board = board;
 
 	for (const Record& record : read_records(pathFor(hubUrl, board), &state.terminated))
 	{
@@ -868,6 +870,30 @@ QuickDC::BoardIndex::View QuickDC::BoardIndex::view(const std::string& hubUrl,
 	if (!state.described) return View::Unknown;
 
 	return state.highest < state.oldest ? View::Gap : View::Complete;
+}
+
+void QuickDC::BoardIndex::makeRoom(const std::string& hubUrl, size_t most, const std::set<std::string>& keep)
+{
+	if (!usable) return;
+
+	rememberAll();
+
+	size_t kept = 0;
+	std::vector<std::pair<uint64_t, std::string>> spare;
+	for (const auto& [key, state] : cached)
+	{
+		if (!state.records || state.foreign || !Samurai::Util::iequals(state.hubUrl, hubUrl)) continue;
+		++kept;
+		if (!keep.count(state.board)) spare.emplace_back(state.highest, state.board);
+	}
+
+	std::sort(spare.begin(), spare.end());
+	for (const auto& [newest, board] : spare)
+	{
+		if (kept < most) break;
+		forget(hubUrl, board);
+		--kept;
+	}
 }
 
 bool QuickDC::BoardIndex::contains(const std::string& hubUrl,

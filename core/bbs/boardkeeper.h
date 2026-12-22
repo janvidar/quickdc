@@ -75,7 +75,7 @@ class BoardKeeper : private Share::AttachmentListener, private Samurai::TimerLis
 		static constexpr uint64_t FETCH_TIMEOUT_MS = 300000;
 		static constexpr int WATCH_MS = 2000;
 
-		/* What one hub may have this keep: the boards it names in a session, and how long what it says of them is. */
+		/* What one hub may have this keep: the boards it names in a session and those kept from all of them, and how long what it says of them is. */
 		static constexpr size_t MAX_BOARDS = 200;
 		static constexpr size_t MAX_NICK = 128;
 		static constexpr size_t MAX_SUBJECT = 512;

@@ -312,7 +312,12 @@ void QuickDC::BoardKeeper::described(Api::HubHandle hub, const Board& said)
 	}
 
 	at->described[board.name] = board;
-	if (Store* here = store()) here->index.describe(at->key, board);
+	if (Store* here = store())
+	{
+		/* What it named in earlier sessions counts too, or every reconnection would be room for more. */
+		if (!here->index.contains(at->key, board.name)) here->index.makeRoom(at->key, MAX_BOARDS, at->named);
+		here->index.describe(at->key, board);
+	}
 
 	/*
 	 * Followed from the moment the hub says it is there rather than when somebody

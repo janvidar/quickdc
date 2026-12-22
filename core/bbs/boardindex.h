@@ -300,6 +300,12 @@ class BoardIndex {
 		/** A hub other than 'hubUrl' that has 'tth' on a board, by its last word on it; empty for none. */
 		std::string liveElsewhere(const std::string& hubUrl, const std::string& tth) const;
 
+		/**
+		 * Forget boards of 'hubUrl' until one more makes no more than 'most', the ones
+		 * longest without a post first and none in 'keep'.
+		 */
+		void makeRoom(const std::string& hubUrl, size_t most, const std::set<std::string>& keep);
+
 		/** Whether anything has been written for this board on this hub. */
 		bool contains(const std::string& hubUrl, const std::string& board) const;
 
@@ -323,6 +329,7 @@ class BoardIndex {
 		/** What is held in memory for one board's index; see 'cached'. */
 		struct Cached {
 			std::string hubUrl;
+			std::string board;
 
 			/** How many records the file has; see MAX_RECORDS. */
 			size_t records = 0;

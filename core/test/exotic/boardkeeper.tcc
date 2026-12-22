@@ -20,6 +20,7 @@
 #include "api/core.h"
 #include "api/huburl.h"
 #include "api/protocol.h"
+#include "bbs/boardindex.h"
 #include "bbs/boardkeeper.h"
 #include "config/preferences.h"
 #include "config/settings.h"
@@ -821,6 +822,50 @@ EXO_TEST(boardkeeper_a_hub_has_only_so_many_boards_and_so_much_to_say_of_them,
 	EXO_ASSERT(kept.subject.size() == QuickDC::BoardKeeper::MAX_SUBJECT);
 	EXO_ASSERT(kept.nick.size() == QuickDC::BoardKeeper::MAX_NICK);
 	EXO_ASSERT(kept.cid.empty() && kept.thread.empty());
+	return 1;
+});
+
+/* Nor do more fit by connecting again: the quietest boards it no longer names make room. */
+EXO_TEST(boardkeeper_a_hub_that_names_new_boards_every_session_keeps_no_more_of_them,
+{
+	Case c;
+	const std::string elsewhere = "adc://elsewhere.example:411";
+	const auto name = [&](QuickDC::Api::HubHandle hub, const std::string& board)
+	{
+		QuickDC::Board said = general();
+		said.name = board;
+		c.keeper->described(hub, said);
+	};
+
+	c.keeper->opened(2, &c.link, elsewhere);
+	name(2, "theirs");
+
+	const size_t most = QuickDC::BoardKeeper::MAX_BOARDS;
+	for (size_t n = 0; n < most; ++n) name(1, "old" + std::to_string(n));
+
+	QuickDC::BoardEntry entry = post("one", NOW).entry;
+	entry.board = "old7";
+	c.keeper->arrived(1, entry);
+	c.keeper->flush();
+	const auto files = [&]
+	{
+		size_t count = 0;
+		for (const auto& file : std::filesystem::recursive_directory_iterator(c.home))
+			count += file.path().extension() == ".idx";
+		return count;
+	};
+	EXO_ASSERT(files() == most + 1);
+
+	c.keeper->closed(1);
+	c.keeper->opened(1, &c.link, c.hub);
+	for (size_t n = 0; n < most - 1; ++n) name(1, "new" + std::to_string(n));
+	EXO_ASSERT(files() == most + 1);
+
+	/* The one with a post outlasted the empty ones, and the other hub's was not touched. */
+	const QuickDC::BoardIndex index(c.home + "/boards");
+	EXO_ASSERT(index.contains(QuickDC::hubSettingsGroup(c.hub), "old7"));
+	EXO_ASSERT(!index.contains(QuickDC::hubSettingsGroup(c.hub), "old8"));
+	EXO_ASSERT(index.contains(QuickDC::hubSettingsGroup(elsewhere), "theirs"));
 	return 1;
 });
 
