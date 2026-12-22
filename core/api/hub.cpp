@@ -100,6 +100,11 @@ void QuickDC::Hub::open()
 	{
 	        requestedDisconnect = true;
 	        session->disconnect();
+
+	        /* One that had not come as far as a connection has no end to report, and would
+	           be left behind, looking up its address and then connecting beside the next. */
+	        delete session;
+	        session = 0;
 	}
 
 	/* Taken over only now: the session just let go of may still be reading the old one. */
