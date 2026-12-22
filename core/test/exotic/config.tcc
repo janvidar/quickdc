@@ -25,6 +25,7 @@
 #include <string.h>
 #include <string>
 #include <samurai/posix.h>
+#include <sys/stat.h>
 #include <vector>
 
 static std::string scratch(const char* leaf)
@@ -691,6 +692,25 @@ EXO_TEST(config_a_value_cannot_write_settings_of_its_own,
 	const std::string file = readFile(conf.path);
 	EXO_ASSERT(file.find("\n[Injected]") == std::string::npos);
 	EXO_ASSERT(file.find('\r') == std::string::npos);
+	return 1;
+});
+
+/* Passwords and keys are in these, whatever the directory they are in lets others do. */
+EXO_TEST(config_the_file_is_nobody_elses_to_read,
+{
+#ifndef _WIN32
+	Conf conf;
+	EXO_ASSERT(writeFile(conf.path, "[User]\nNickname=bob\n"));
+	EXO_ASSERT(chmod(conf.path.c_str(), 0644) == 0);
+	{
+		QuickDC::Preferences prefs(conf.path);
+		prefs.setString("User", "Password", "secret");
+	}
+
+	struct stat info;
+	EXO_ASSERT(stat(conf.path.c_str(), &info) == 0);
+	EXO_ASSERT((info.st_mode & 0777) == 0600);
+#endif
 	return 1;
 });
 

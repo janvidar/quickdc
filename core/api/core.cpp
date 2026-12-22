@@ -14,6 +14,7 @@
 #include <samurai/timestamp.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -848,6 +849,12 @@ QuickDC::Core::Core(const Home& home)
 	homeDirectory = Samurai::IO::File::resolvePath(home.directory);
 	const std::string& dir = homeDirectory;
 	Samurai::IO::File::mkdir(dir.c_str(),                     0700);
+	/* One an earlier version left open to others is closed; a directory somebody chose is theirs to open. */
+	if (home.directory == QUICKDC_HOME)
+	{
+		std::error_code ignored;
+		std::filesystem::permissions(dir, std::filesystem::perms::owner_all, ignored);
+	}
 	Samurai::IO::File::mkdir((dir + "/hub").c_str(),          0700);
 	Samurai::IO::File::mkdir((dir + "/hub/bbs").c_str(),      0700);
 	Samurai::IO::File::mkdir((dir + "/lists").c_str(),        0700);

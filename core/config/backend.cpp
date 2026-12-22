@@ -45,6 +45,7 @@ Backend::~Backend() {
  * machine losing power - leaves the settings half rewritten and the rest of them
  * gone, and this is the file that says which hubs a user keeps. The rename is one
  * step, so the file on disk is either the old one entire or the new one entire.
+ * Private, whatever the directory is: these files hold passwords and keys.
  */
 bool Backend::write() {
 	if (buffer->size() == 0) return true;
@@ -54,7 +55,8 @@ bool Backend::write() {
 
 	Samurai::IO::File pending(scratch);
 
-	bool ok = pending.open(Samurai::IO::File::Mode::Write | Samurai::IO::File::Mode::Truncate);
+	bool ok = pending.open(Samurai::IO::File::Mode::Write | Samurai::IO::File::Mode::Truncate
+		| Samurai::IO::File::Mode::Private);
 	if (!ok) return false;
 
 	size_t length = BUFSIZE;
