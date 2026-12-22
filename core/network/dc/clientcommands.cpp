@@ -135,11 +135,11 @@ bool DC::ClientGet::ClientGet::invoke(const char* data, size_t length) {
 	const std::string filename(request.substr(0, chunked ? first : last));
 	const std::string from(chunked ? request.substr(first + 1, last - first - 1) : request.substr(last + 1));
 
-	const int64_t offset = Samurai::Util::Convert::to_int64(from) - 1;
+	const int64_t start = Samurai::Util::Convert::to_int64(from); // counted from 1
 	const int64_t wanted = chunked ? Samurai::Util::Convert::to_int64(std::string(request.substr(last + 1))) : -1;
-	if (offset < 0) return false;
+	if (start < 1) return false;
 
-	session->onGet(filename.c_str(), static_cast<uint64_t>(offset), wanted);
+	session->onGet(filename.c_str(), static_cast<uint64_t>(start - 1), wanted);
 	return true;
 }
 

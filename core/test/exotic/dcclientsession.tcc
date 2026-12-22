@@ -961,7 +961,8 @@ EXO_TEST(dcclientsession_a_chunk_asked_for_the_old_way_is_that_chunk,
 	EXO_ASSERT(f.peer.received == "abcdef");
 	f.peer.received.clear();
 
-	for (const char* bad : {"$Get x$1", "$Get $", "$Get $$", "$Get MyList.DcLst$0", "$Get MyList.DcLst$-5$3"})
+	for (const char* bad : {"$Get x$1", "$Get $", "$Get $$", "$Get MyList.DcLst$0", "$Get MyList.DcLst$-5$3",
+			"$Get MyList.DcLst$-9223372036854775808$3"})
 		f.say(bad);
 	f.say("$Send");
 	EXO_ASSERT(!f.peer.gone);
