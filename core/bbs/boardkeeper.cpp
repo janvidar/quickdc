@@ -6,6 +6,7 @@
 #include "bbs/boardkeeper.h"
 
 #include "api/core.h"
+#include "api/filename.h"
 #include "api/huburl.h"
 #include "bbs/boardindex.h"
 #include "bbs/poststore.h"
@@ -106,6 +107,18 @@ uint64_t steadyNow()
 {
 	return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
 		std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+/* 'entry' with nothing in it longer than it has any use being: a hub writes these, and they are kept. */
+QuickDC::BoardEntry bounded(QuickDC::BoardEntry entry)
+{
+	using Keeper = QuickDC::BoardKeeper;
+	entry.nick = std::string(QuickDC::cutText(entry.nick, Keeper::MAX_NICK));
+	entry.subject = std::string(QuickDC::cutText(entry.subject, Keeper::MAX_SUBJECT));
+	if (entry.cid.size() > ADC::MAX_CID_LENGTH) entry.cid.clear();
+	if (!ADC::isValidTTH(entry.parent)) entry.parent.clear();
+	if (!ADC::isValidTTH(entry.thread)) entry.thread.clear();
+	return entry;
 }
 
 std::string boardKey(const std::string& hubKey, const std::string& board)
@@ -231,6 +244,15 @@ void QuickDC::BoardKeeper::available(Api::HubHandle hub, bool now)
 			follow(*at, name, held->index.cursor(at->key, name));
 }
 
+bool QuickDC::BoardKeeper::admits(Session& at, const std::string& board)
+{
+	if (!ADC::isValidBoardName(board)) return false;
+	if (at.named.count(board)) return true;
+	if (at.named.size() >= MAX_BOARDS) return false;
+	at.named.insert(board);
+	return true;
+}
+
 bool QuickDC::BoardKeeper::follow(Session& at, const std::string& board, uint64_t cursor)
 {
 	if (!at.link || !at.link->subscribeBoard(board, cursor)) return false;
@@ -271,10 +293,14 @@ void QuickDC::BoardKeeper::announceState(const std::string& hubKey, const std::s
 	publish(state);
 }
 
-void QuickDC::BoardKeeper::described(Api::HubHandle hub, const Board& board)
+void QuickDC::BoardKeeper::described(Api::HubHandle hub, const Board& said)
 {
 	Session* at = session(hub);
-	if (!at || board.name.empty()) return;
+	if (!at || !admits(*at, said.name)) return;
+
+	Board board = said;
+	board.title = std::string(cutText(board.title, MAX_TITLE));
+	board.description = std::string(cutText(board.description, MAX_DESCRIPTION));
 
 	if (board.removed)
 	{
@@ -304,20 +330,28 @@ void QuickDC::BoardKeeper::described(Api::HubHandle hub, const Board& board)
 void QuickDC::BoardKeeper::refused(Api::HubHandle hub, int code, const std::string& board, const std::string&)
 {
 	Session* at = session(hub);
-	if (!at || board.empty() || code != ADC_CODE_BULLETIN_NO_BOARD) return;
+	if (!at || code != ADC_CODE_BULLETIN_NO_BOARD || !admits(*at, board)) return;
 
 	at->described.erase(board);
 	at->subscribed.erase(board);
 	announceState(at->key, board, false, true);
 }
 
-void QuickDC::BoardKeeper::arrived(Api::HubHandle hub, const BoardEntry& entry)
+void QuickDC::BoardKeeper::arrived(Api::HubHandle hub, const BoardEntry& said)
 {
 	Session* at = session(hub);
 	Store* here = store();
-	if (!at || !here || entry.board.empty()) return;
+	if (!at || !here || said.board.empty()) return;
 
+	const BoardEntry entry = bounded(said);
 	const std::string& key = at->key;
+
+	const auto mine = written.find(entry.tth);
+	const bool ours = mine != written.end() && Samurai::Util::iequals(mine->second.hub, key);
+	const bool asked = at->asked.erase({entry.board, entry.tth}) > 0;
+	const bool known = here->index.isLive(key, entry.board, entry.tth);
+	if (!at->subscribed.count(entry.board) && !asked && !ours && !(entry.removed && known)) return;
+
 	if (!here->index.append(key, entry.board, entry)) return;
 
 	arriving[{key, entry.board}].push_back(entry);
@@ -326,11 +360,18 @@ void QuickDC::BoardKeeper::arrived(Api::HubHandle hub, const BoardEntry& entry)
 
 	if (entry.removed)
 	{
-		here->posts.forget(entry.tth);
-		written.erase(entry.tth);
-		tell(entry.tth, State::Withdrawn, Why::Withdrawn);
-		release();
+		if (ours) written.erase(mine);
+		/* Of a post it never had, a hub has nothing to withdraw. */
+		if (known) withdrawn(key, entry.tth);
 		return;
+	}
+
+	/* On a board again, on this hub or first on another: what was withdrawn elsewhere can be read here. */
+	const auto was = states.find(entry.tth);
+	if (was != states.end() && was->second == State::Withdrawn)
+	{
+		states.erase(was);
+		tell(entry.tth, State::Announced, Why::None);
 	}
 
 	if (here->posts.verification(entry.tth) == PostStore::Verification::Failed)
@@ -339,14 +380,31 @@ void QuickDC::BoardKeeper::arrived(Api::HubHandle hub, const BoardEntry& entry)
 	if (serves(key) && here->posts.serve(entry.tth)) fetchedFrom.emplace(entry.tth, key);
 
 	/* A post written here is taken into the store as soon as the hub has said it is one. */
-	const auto mine = written.find(entry.tth);
-	if (mine == written.end()) return;
+	if (!ours) return;
 
 	const std::string copy = home + "/incoming/" + entry.tth;
 	std::error_code error;
-	std::filesystem::copy_file(mine->second, copy, std::filesystem::copy_options::overwrite_existing, error);
+	std::filesystem::copy_file(mine->second.path, copy, std::filesystem::copy_options::overwrite_existing, error);
 	written.erase(mine);
 	if (!error) verify(key, entry, copy);
+}
+
+void QuickDC::BoardKeeper::withdrawn(const std::string& hubKey, const std::string& tth)
+{
+	const std::string other = held->index.liveElsewhere(hubKey, tth);
+	if (other.empty())
+	{
+		held->posts.forget(tth);
+		tell(tth, State::Withdrawn, Why::Withdrawn);
+		release();
+		return;
+	}
+
+	/* The document is the other hub's now, and so is whether it is offered. */
+	const auto from = fetchedFrom.find(tth);
+	if (from == fetchedFrom.end() || !Samurai::Util::iequals(from->second, hubKey)) return;
+	from->second = other;
+	if (!serves(other)) held->posts.withhold(tth);
 }
 
 void QuickDC::BoardKeeper::flush()
@@ -467,7 +525,8 @@ void QuickDC::BoardKeeper::requestEntry(const std::string& hubUrl, const std::st
 {
 	using Asked = Api::Events::BoardUnavailable::Asked;
 	if (board.empty() || tth.empty()) return;
-	if (Session* at = carrying(hubUrl, board, tth, Asked::Entry)) at->link->requestEntry(board, tth);
+	Session* at = carrying(hubUrl, board, tth, Asked::Entry);
+	if (at && at->link->requestEntry(board, tth)) at->asked.emplace(board, tth);
 }
 
 void QuickDC::BoardKeeper::withdraw(const std::string& hubUrl, const std::string& board, const std::string& tth)
@@ -597,7 +656,10 @@ void QuickDC::BoardKeeper::fetch(const std::string& hubKey, const BoardEntry& en
 
 	if (entry.removed)
 	{
-		tell(entry.tth, State::Withdrawn, Why::Withdrawn);
+		if (here && !here->index.liveElsewhere(hubKey, entry.tth).empty())
+			say(entry.tth, State::Withdrawn, Why::Withdrawn);
+		else
+			tell(entry.tth, State::Withdrawn, Why::Withdrawn);
 		return;
 	}
 
@@ -736,7 +798,11 @@ void QuickDC::BoardKeeper::tell(const std::string& tth, State state, Why why, ui
 	if (known != states.end() && known->second == State::Withdrawn && state != State::Withdrawn) return;
 
 	states[tth] = state;
+	say(tth, state, why, size);
+}
 
+void QuickDC::BoardKeeper::say(const std::string& tth, State state, Why why, uint64_t size)
+{
 	Api::Events::PostStatus told;
 	told.tth = tth;
 	told.state = state;
@@ -821,6 +887,7 @@ void QuickDC::BoardKeeper::verify(const std::string& hubKey, const BoardEntry& e
 		const bool adopted = ours || posts.adopt(tth, path);
 		posts.record(tth, PostStore::Verification::Failed);
 		tell(tth, adopted ? State::Unreadable : State::Unavailable, Why::NotAPost);
+		if (!ours) evict();
 		return;
 	}
 
@@ -844,6 +911,8 @@ void QuickDC::BoardKeeper::verify(const std::string& hubKey, const BoardEntry& e
 
 	states[tth] = told.state;
 	publish(told);
+
+	if (!ours) evict();
 }
 
 void QuickDC::BoardKeeper::write(const Api::Commands::WritePost& command)
@@ -956,7 +1025,7 @@ void QuickDC::BoardKeeper::EventAttachmentReady(const char* path, const char* tt
 		return;
 	}
 
-	written[tth] = done.path;
+	written[tth] = Written{done.hub, done.path};
 	publish(Api::Events::PostSubmitted{done.command.request, done.hub, done.command.board, tth, size});
 }
 

@@ -9,8 +9,10 @@
 
 #include <samurai/crypto/digest/tiger.h>
 #include <samurai/io/file.h>
+#include <samurai/stdc.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <stdlib.h>
 #include <string.h>
 
@@ -185,6 +187,22 @@ uint64_t number(const std::vector<std::string>& parts, const char* tag)
 {
 	const std::string value = field(parts, tag);
 	return value.empty() ? 0 : strtoull(value.c_str(), 0, 10);
+}
+
+std::string line_of(const QuickDC::BoardEntry& entry)
+{
+	std::string out = std::string(1, RECORD_ENTRY) + " TR" + escape(entry.tth)
+		+ " TS" + std::to_string(entry.timestamp);
+
+	if (entry.size)             out += " SI" + std::to_string(entry.size);
+	if (!entry.cid.empty())     out += " ID" + escape(entry.cid);
+	if (!entry.nick.empty())    out += " NI" + escape(entry.nick);
+	if (!entry.parent.empty())  out += " PA" + escape(entry.parent);
+	if (!entry.thread.empty())  out += " TH" + escape(entry.thread);
+	if (!entry.subject.empty()) out += " SJ" + escape(entry.subject);
+	if (entry.removed)          out += " RM1";
+
+	return out + "\n";
 }
 
 /** One line of an index file, whichever kind it turned out to be. */
@@ -365,9 +383,12 @@ QuickDC::BoardIndex::remember(const std::string& hubUrl,
 	if (known != cached.end()) return known->second;
 
 	Cached& state = cached[key];
+	state.hubUrl = hubUrl;
 
 	for (const Record& record : read_records(pathFor(hubUrl, board), &state.terminated))
 	{
+		state.records++;
+
 		switch (record.type)
 		{
 			case RECORD_KEY:
@@ -505,6 +526,7 @@ bool QuickDC::BoardIndex::write(const std::string& path, Cached& state,
 
 	const bool ok = file.write(record.data(), record.size()) >= 0;
 	file.close();
+	state.records++;
 
 	return ok;
 }
@@ -536,20 +558,7 @@ bool QuickDC::BoardIndex::append(const std::string& hubUrl, const std::string& b
 	 */
 	if (held != state.held.end() && entry.timestamp <= held->second) return false;
 
-	std::string out = std::string(1, RECORD_ENTRY) + " TR" + escape(entry.tth)
-		+ " TS" + std::to_string(entry.timestamp);
-
-	if (entry.size)             out += " SI" + std::to_string(entry.size);
-	if (!entry.cid.empty())     out += " ID" + escape(entry.cid);
-	if (!entry.nick.empty())    out += " NI" + escape(entry.nick);
-	if (!entry.parent.empty())  out += " PA" + escape(entry.parent);
-	if (!entry.thread.empty())  out += " TH" + escape(entry.thread);
-	if (!entry.subject.empty()) out += " SJ" + escape(entry.subject);
-	if (entry.removed)          out += " RM1";
-
-	out += "\n";
-
-	if (!write(path, state, hubUrl, board, out)) return true;
+	if (!write(path, state, hubUrl, board, line_of(entry))) return true;
 
 	state.held[entry.tth] = entry.timestamp;
 	if (entry.timestamp > state.highest) state.highest = entry.timestamp;
@@ -560,7 +569,90 @@ bool QuickDC::BoardIndex::append(const std::string& hubUrl, const std::string& b
 	else
 		state.withdrawn.erase(entry.tth);
 
+	/* One that could not be written afresh is not tried again at every entry. */
+	if (state.records >= MAX_RECORDS && !compact(hubUrl, board)) state.records = MAX_RECORDS / 2;
+
 	return true;
+}
+
+bool QuickDC::BoardIndex::compact(const std::string& hubUrl, const std::string& board)
+{
+	const std::vector<BoardEntry> all = entries(hubUrl, board);
+	const Cached& state = remember(hubUrl, board);
+	const size_t first = all.size() > MAX_RECORDS / 2 ? all.size() - MAX_RECORDS / 2 : 0;
+
+	std::string out = std::string(1, RECORD_KEY) + " HU" + escape(hubUrl) + " BD" + escape(board) + "\n";
+	if (state.described) out += std::string(1, RECORD_OLDEST) + " OT" + std::to_string(state.oldest) + "\n";
+	if (state.readBelow) out += std::string(1, RECORD_READ) + " TS" + std::to_string(state.readBelow) + "\n";
+
+	for (size_t n = first; n < all.size(); ++n)
+	{
+		out += line_of(all[n]);
+
+		/* Below the watermark a mark says nothing, and dropping it is what makes room. */
+		if (all[n].timestamp >= state.readBelow && state.readByHash.count(all[n].tth))
+			out += std::string(1, RECORD_READ) + " TR" + escape(all[n].tth) + "\n";
+	}
+
+	const std::string path = pathFor(hubUrl, board);
+	const std::string fresh = path + ".new";
+	Samurai::IO::File file(fresh);
+	if (!file.open(Samurai::IO::File::Mode::Write | Samurai::IO::File::Mode::Truncate
+			| Samurai::IO::File::Mode::Private))
+		return false;
+
+	const bool ok = file.write(out.data(), out.size()) == static_cast<ssize_t>(out.size());
+	file.close();
+
+	std::error_code ec;
+	if (!ok || !file.rename(path, ec))
+	{
+		Samurai::IO::File(fresh).remove();
+		return false;
+	}
+
+	cached.erase(key_of(hubUrl, board));
+	return true;
+}
+
+bool QuickDC::BoardIndex::isLive(const std::string& hubUrl, const std::string& board,
+                                 const std::string& tth) const
+{
+	if (!usable) return false;
+
+	const Cached& state = remember(hubUrl, board);
+	return state.held.count(tth) && !state.withdrawn.count(tth);
+}
+
+void QuickDC::BoardIndex::rememberAll() const
+{
+	if (allRemembered) return;
+	allRemembered = true;
+
+	std::error_code ec;
+	for (const auto& file : std::filesystem::directory_iterator(Samurai::IO::File::resolvePath(directory), ec))
+	{
+		if (file.path().extension() != ".idx") continue;
+
+		for (const Record& record : read_records(file.path().string()))
+		{
+			if (record.type != RECORD_KEY) continue;
+			remember(record.hubUrl, record.board);
+			break;
+		}
+	}
+}
+
+std::string QuickDC::BoardIndex::liveElsewhere(const std::string& hubUrl, const std::string& tth) const
+{
+	if (!usable) return std::string();
+
+	rememberAll();
+	for (const auto& [key, state] : cached)
+		if (!Samurai::Util::iequals(state.hubUrl, hubUrl) && state.held.count(tth) && !state.withdrawn.count(tth))
+			return state.hubUrl;
+
+	return std::string();
 }
 
 std::vector<QuickDC::BoardEntry>

@@ -58,7 +58,10 @@ class PostStore;
  *               only on a hub kept as a favourite. Turning it off withholds.
  *   letting go  never as a side effect: a tombstone, the keep days and the cache
  *               size mark documents, and a marked one is deleted only once no
- *               upload is reading it.
+ *               upload is reading it. A tombstone speaks for the hub that sent it:
+ *               a post another hub still has is kept.
+ *   listening   only to what was asked for: an entry of a board not subscribed to
+ *               is dropped unless somebody asked for it by its hash.
  *
  * Core thread only. Nothing is made on disk until a board is first needed.
  */
@@ -71,6 +74,13 @@ class BoardKeeper : private Share::AttachmentListener, private Samurai::TimerLis
 		static constexpr uint64_t AUTHOR_GRACE_MS = 20000;
 		static constexpr uint64_t FETCH_TIMEOUT_MS = 300000;
 		static constexpr int WATCH_MS = 2000;
+
+		/* What one hub may have this keep: the boards it names in a session, and how long what it says of them is. */
+		static constexpr size_t MAX_BOARDS = 200;
+		static constexpr size_t MAX_NICK = 128;
+		static constexpr size_t MAX_SUBJECT = 512;
+		static constexpr size_t MAX_TITLE = 256;
+		static constexpr size_t MAX_DESCRIPTION = 4096;
 
 		/* A replay from the start is a board's whole index in one burst; it is told in batches. */
 		static constexpr size_t BATCH_ENTRIES = 256;
@@ -166,6 +176,17 @@ class BoardKeeper : private Share::AttachmentListener, private Samurai::TimerLis
 			std::map<std::string, Board> described;
 			std::set<std::string> subscribed;
 			std::set<std::string> left;
+
+			/** Every board it has named, gone or not, which is what MAX_BOARDS counts. */
+			std::set<std::string> named;
+
+			/** The entries asked for by board and hash, which come though the board is not subscribed to. */
+			std::set<std::pair<std::string, std::string>> asked;
+		};
+
+		struct Written {
+			std::string hub;
+			std::string path;
 		};
 
 		struct Fetch {
@@ -201,6 +222,9 @@ class BoardKeeper : private Share::AttachmentListener, private Samurai::TimerLis
 		Session* carrying(const std::string& hubUrl, const std::string& board, const std::string& tth,
 		                  Api::Events::BoardUnavailable::Asked asked);
 
+		/** Whether a board of that name is one this session's hub may have: a name, and not one too many. */
+		static bool admits(Session& at, const std::string& board);
+
 		/** Subscribe from 'cursor' and say so; false where the session would not send it. */
 		bool follow(Session& at, const std::string& board, uint64_t cursor);
 		void announceState(const std::string& hubKey, const std::string& board, bool subscribed, bool gone);
@@ -219,6 +243,12 @@ class BoardKeeper : private Share::AttachmentListener, private Samurai::TimerLis
 		bool withinAllowance(const std::string& hubKey, const std::string& board, uint64_t bytes);
 
 		void tell(const std::string& tth, State state, Why why, uint64_t size = 0);
+
+		/** tell() without remembering it, for what is so on one hub and not on another. */
+		void say(const std::string& tth, State state, Why why, uint64_t size = 0);
+
+		/** Take the word of the hub 'hubKey' that a post it had is withdrawn. */
+		void withdrawn(const std::string& hubKey, const std::string& tth);
 
 		/** Let go of the documents marked to go that no upload is reading. */
 		void release();
@@ -254,7 +284,7 @@ class BoardKeeper : private Share::AttachmentListener, private Samurai::TimerLis
 		std::map<std::string, Writing> writing;
 
 		/** Posts written here and submitted, by hash, until their entry comes back. */
-		std::map<std::string, std::string> written;
+		std::map<std::string, Written> written;
 
 		/** The view each board was last told as having, by hub and board. */
 		std::map<std::pair<std::string, std::string>, Api::BoardView> views;

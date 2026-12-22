@@ -261,8 +261,13 @@ class Case {
 EXO_TEST(boardkeeper_a_described_board_is_followed_from_the_highest_timestamp_held,
 {
 	Case c;
+	c.keeper->described(1, general());
 	c.keeper->arrived(1, post("one", NOW - 20).entry);
 	c.keeper->arrived(1, post("two", NOW - 10).entry);
+
+	c.keeper.reset();
+	c.link.subscribed.clear();
+	c.build();
 	c.keeper->described(1, general());
 
 	EXO_ASSERT(c.link.subscribed.size() == 1);
@@ -388,6 +393,7 @@ EXO_TEST(boardkeeper_a_board_its_hub_has_not_got_is_gone,
 EXO_TEST(boardkeeper_an_entry_arriving_fetches_nothing,
 {
 	Case c;
+	c.keeper->described(1, general());
 	const Document doc = post("hello", NOW);
 	c.keeper->arrived(1, doc.entry);
 	c.keeper->flush();
@@ -407,6 +413,7 @@ EXO_TEST(boardkeeper_an_entry_arriving_fetches_nothing,
 EXO_TEST(boardkeeper_a_replay_is_told_in_batches_rather_than_an_event_an_entry,
 {
 	Case c;
+	c.keeper->described(1, general());
 	const size_t replayed = QuickDC::BoardKeeper::BATCH_ENTRIES + 10;
 	for (size_t n = 0; n < replayed; ++n) c.keeper->arrived(1, post("entry " + std::to_string(n), NOW + n).entry);
 
@@ -422,6 +429,7 @@ EXO_TEST(boardkeeper_a_replay_is_told_in_batches_rather_than_an_event_an_entry,
 EXO_TEST(boardkeeper_a_post_is_fetched_when_read_and_its_thread_only_where_the_hub_says,
 {
 	Case c;
+	c.keeper->described(1, general());
 	const Document root = post("root", NOW);
 	const Document one = post("one", NOW + 1, root.entry.tth);
 	const Document two = post("two", NOW + 2, root.entry.tth);
@@ -458,6 +466,7 @@ EXO_TEST(boardkeeper_a_post_is_fetched_when_read_and_its_thread_only_where_the_h
 EXO_TEST(boardkeeper_a_document_is_verified_attributed_to_the_index_and_then_read_off_the_disk,
 {
 	Case c;
+	c.keeper->described(1, general());
 	const Document mine = post("mine", NOW);
 	const Document theirs = post("theirs", NOW + 1, std::string(), STRANGER);
 	c.keeper->arrived(1, mine.entry);
@@ -486,6 +495,7 @@ EXO_TEST(boardkeeper_a_document_is_verified_attributed_to_the_index_and_then_rea
 EXO_TEST(boardkeeper_a_document_that_is_not_the_post_is_never_kept_as_one,
 {
 	Case c;
+	c.keeper->described(1, general());
 	const Document wrong = post("wrong", NOW);
 	const Document garbage = post("garbage", NOW + 1);
 	c.keeper->arrived(1, wrong.entry);
@@ -517,6 +527,7 @@ EXO_TEST(boardkeeper_a_document_that_is_not_the_post_is_never_kept_as_one,
 EXO_TEST(boardkeeper_a_fetch_nobody_answers_names_the_author_and_then_gives_up,
 {
 	Case c;
+	c.keeper->described(1, general());
 	const Document doc = post("lonely", NOW);
 	c.keeper->arrived(1, doc.entry);
 	c.keeper->read(c.hub, "general", doc.entry.tth, true);
@@ -547,6 +558,7 @@ EXO_TEST(boardkeeper_a_fetch_nobody_answers_names_the_author_and_then_gives_up,
 EXO_TEST(boardkeeper_fetches_are_bounded_by_size_by_number_and_by_board,
 {
 	Case c;
+	c.keeper->described(1, general());
 	Document large = post("large", NOW);
 	large.entry.size = QuickDC::BoardKeeper::FETCH_CAP + 1;
 	c.keeper->arrived(1, large.entry);
@@ -570,6 +582,7 @@ EXO_TEST(boardkeeper_fetches_are_bounded_by_size_by_number_and_by_board,
 EXO_TEST(boardkeeper_a_tombstone_withdraws_the_post_and_lets_its_document_go,
 {
 	Case c;
+	c.keeper->described(1, general());
 	const Document doc = post("regret", NOW);
 	c.keeper->arrived(1, doc.entry);
 	c.fetchAndArrive(doc);
@@ -593,6 +606,7 @@ EXO_TEST(boardkeeper_a_tombstone_withdraws_the_post_and_lets_its_document_go,
 EXO_TEST(boardkeeper_documents_past_the_cache_size_or_the_keep_days_are_let_go,
 {
 	Case c;
+	c.keeper->described(1, general());
 	const Document old = post("old", NOW);
 	const Document fresh = post("fresh", NOW + 1);
 	c.keeper->arrived(1, old.entry);
@@ -648,6 +662,7 @@ EXO_TEST(boardkeeper_what_is_read_is_offered_only_where_the_hub_says,
 EXO_TEST(boardkeeper_what_was_read_is_still_read_when_the_board_is_read_back,
 {
 	Case c;
+	c.keeper->described(1, general());
 	const Document one = post("one", NOW);
 	const Document two = post("two", NOW + 1);
 	c.keeper->arrived(1, one.entry);
@@ -737,5 +752,144 @@ EXO_TEST(boardkeeper_a_written_post_is_the_document_its_hash_covers,
 	QuickDC::Post parsed;
 	EXO_ASSERT(ADC::parsePost(bytes.data(), bytes.size(), parsed));
 	EXO_ASSERT(parsed.subject == "Hub upgrade on Saturday" && parsed.isRichText());
+	return 1;
+});
+
+/* A hub says what it likes; what nobody asked it for is neither kept nor shown. */
+EXO_TEST(boardkeeper_an_entry_of_a_board_nobody_follows_is_dropped,
+{
+	Case c;
+	const Document one = post("one", NOW);
+	const Document two = post("two", NOW + 1);
+	c.keeper->arrived(1, one.entry);
+	c.keeper->flush();
+	EXO_ASSERT(c.told<BoardEntries>().empty());
+
+	c.keeper->described(1, general());
+	c.keeper->unsubscribe(c.hub, "general");
+	c.keeper->arrived(1, one.entry);
+	c.keeper->flush();
+	EXO_ASSERT(c.told<BoardEntries>().empty());
+
+	/* Asked for by its hash, one comes, and only that one. */
+	c.keeper->requestEntry(c.hub, "general", two.entry.tth);
+	c.keeper->arrived(1, one.entry);
+	c.keeper->arrived(1, two.entry);
+	c.keeper->flush();
+	const std::vector<BoardEntries> told = c.told<BoardEntries>();
+	EXO_ASSERT(told.size() == 1 && told[0].entries.size() == 1 && told[0].entries[0].tth == two.entry.tth);
+
+	/* And its withdrawal is heard, though the board is not followed. */
+	c.keeper->arrived(1, tombstone(two.entry.tth, NOW + 5));
+	EXO_ASSERT(c.statusOf(two.entry.tth).back().state == State::Withdrawn);
+	return 1;
+});
+
+EXO_TEST(boardkeeper_a_hub_has_only_so_many_boards_and_so_much_to_say_of_them,
+{
+	Case c;
+	const size_t most = QuickDC::BoardKeeper::MAX_BOARDS;
+	for (size_t n = 0; n < most + 20; ++n)
+	{
+		QuickDC::Board board = general();
+		board.name = "board" + std::to_string(n);
+		c.keeper->described(1, board);
+
+		/* Taking one away makes no room for another name. */
+		board.removed = true;
+		if (n % 2) c.keeper->described(1, board);
+	}
+	EXO_ASSERT(c.link.subscribed.size() == most);
+
+	Case d;
+	QuickDC::Board board = general();
+	board.title = std::string(100000, 't');
+	board.description = std::string(100000, 'd');
+	d.keeper->described(1, board);
+	const BoardState said = d.told<BoardState>().back();
+	EXO_ASSERT(said.descriptor.title.size() == QuickDC::BoardKeeper::MAX_TITLE);
+	EXO_ASSERT(said.descriptor.description.size() == QuickDC::BoardKeeper::MAX_DESCRIPTION);
+
+	QuickDC::BoardEntry entry = post("long", NOW).entry;
+	entry.subject = std::string(100000, 's');
+	entry.nick = std::string(100000, 'n');
+	entry.cid = std::string(100000, 'A');
+	entry.thread = std::string(100000, 'A');
+	d.keeper->arrived(1, entry);
+	d.keeper->flush();
+	const QuickDC::BoardEntry kept = d.told<BoardEntries>().back().entries[0];
+	EXO_ASSERT(kept.subject.size() == QuickDC::BoardKeeper::MAX_SUBJECT);
+	EXO_ASSERT(kept.nick.size() == QuickDC::BoardKeeper::MAX_NICK);
+	EXO_ASSERT(kept.cid.empty() && kept.thread.empty());
+	return 1;
+});
+
+/* A post is the same document on every hub that has it, and a hub withdraws it only from itself. */
+EXO_TEST(boardkeeper_a_tombstone_speaks_for_the_hub_that_sent_it,
+{
+	Case c;
+	Link other;
+	const std::string elsewhere = "adc://127.0.0.1:19999";
+	c.keeper->opened(2, &other, elsewhere);
+	c.keeper->available(2, true);
+	c.keeper->described(1, general());
+	c.keeper->described(2, general());
+
+	const Document doc = post("shared", NOW);
+	const std::string held = c.home + "/posts/" + doc.entry.tth;
+	c.keeper->arrived(1, doc.entry);
+	c.fetchAndArrive(doc);
+	EXO_ASSERT(Samurai::IO::File(held).exists());
+
+	/* From a hub that never had it, and then from one that says it had. */
+	c.keeper->arrived(2, tombstone(doc.entry.tth, NOW + 5));
+	EXO_ASSERT(Samurai::IO::File(held).exists());
+	c.keeper->arrived(2, [&] { QuickDC::BoardEntry again = doc.entry; again.timestamp = NOW + 6; return again; }());
+	c.keeper->arrived(2, tombstone(doc.entry.tth, NOW + 7));
+	EXO_ASSERT(Samurai::IO::File(held).exists());
+	EXO_ASSERT(c.statusOf(doc.entry.tth).back().state == State::Verified);
+
+	/* Opened where it is gone, it is gone there and still to be read where it is not. */
+	c.keeper->read(elsewhere, "general", doc.entry.tth, true);
+	EXO_ASSERT(c.statusOf(doc.entry.tth).back().state == State::Withdrawn);
+	c.keeper->read(c.hub, "general", doc.entry.tth, true);
+	EXO_ASSERT(c.statusOf(doc.entry.tth).back().state == State::Verified);
+
+	/* The hub it is held from is found though it has not been joined since the start. */
+	c.keeper.reset();
+	c.build();
+	c.keeper->closed(1);
+	c.keeper->opened(2, &other, elsewhere);
+	c.keeper->available(2, true);
+	c.keeper->described(2, general());
+	c.keeper->arrived(2, [&] { QuickDC::BoardEntry again = doc.entry; again.timestamp = NOW + 8; return again; }());
+	c.keeper->arrived(2, tombstone(doc.entry.tth, NOW + 9));
+	EXO_ASSERT(Samurai::IO::File(held).exists());
+
+	/* Withdrawn by the last hub that has it, it goes. */
+	c.keeper->opened(1, &c.link, c.hub);
+	c.keeper->available(1, true);
+	c.keeper->described(1, general());
+	c.keeper->arrived(1, tombstone(doc.entry.tth, NOW + 10));
+	EXO_ASSERT(!Samurai::IO::File(held).exists());
+	EXO_ASSERT(c.statusOf(doc.entry.tth).back().state == State::Withdrawn);
+	return 1;
+});
+
+EXO_TEST(boardkeeper_the_cache_size_holds_as_documents_arrive,
+{
+	Case c;
+	c.keeper->described(1, general());
+	const Document old = post("old", NOW);
+	const Document fresh = post("fresh", NOW + 1);
+	QuickDC::Settings::write(*core->config, QuickDC::Settings::BoardCache, static_cast<int>(fresh.bytes.size()));
+	c.keeper->arrived(1, old.entry);
+	c.keeper->arrived(1, fresh.entry);
+	c.fetchAndArrive(old);
+	c.fetchAndArrive(fresh);
+	core->config->remove(QuickDC::Settings::BoardCache.group, QuickDC::Settings::BoardCache.key);
+
+	EXO_ASSERT(!Samurai::IO::File(c.home + "/posts/" + old.entry.tth).exists());
+	EXO_ASSERT(Samurai::IO::File(c.home + "/posts/" + fresh.entry.tth).exists());
 	return 1;
 });

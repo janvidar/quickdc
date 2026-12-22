@@ -40,6 +40,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <filesystem>
 #include <string>
 #include <samurai/posix.h>
 #include <vector>
@@ -1122,6 +1123,40 @@ EXO_TEST(boardindex_thousands_of_entries_are_not_read_back_one_at_a_time,
 });
 
 /* ---- forgetting, and having nowhere to write ---- */
+
+/* A hub that sends entries for ever fills neither the disk nor the memory: the oldest go. */
+EXO_TEST(boardindex_a_board_holds_only_so_many_records,
+{
+	const size_t most = QuickDC::BoardIndex::MAX_RECORDS;
+	const unsigned sent = static_cast<unsigned>(most + most / 4);
+
+	QuickDC::BoardIndex index(INDEX_HOME);
+	index.describe(A_HUB, described("flooded", 1));
+	for (unsigned n = 0; n < sent; n++)
+	{
+		index.append(A_HUB, "flooded", posted(n, 1000 + n));
+		if (n == most / 2) index.markAllRead(A_HUB, "flooded");
+		if (n == most - 100) index.markRead(A_HUB, "flooded", root(n));
+	}
+
+	QuickDC::BoardIndex reread(INDEX_HOME);
+	for (QuickDC::BoardIndex* one : {&index, &reread})
+	{
+		const std::vector<QuickDC::BoardEntry> kept = one->entries(A_HUB, "flooded");
+		EXO_ASSERT(kept.size() <= most && kept.size() >= most / 2);
+		EXO_ASSERT(kept.back().tth == root(sent - 1) && one->cursor(A_HUB, "flooded") == 1000 + sent - 1);
+		EXO_ASSERT(one->view(A_HUB, "flooded") == QuickDC::BoardIndex::View::Complete);
+		EXO_ASSERT(one->isRead(A_HUB, "flooded", root(static_cast<unsigned>(most) - 100)));
+		EXO_ASSERT(!one->isRead(A_HUB, "flooded", root(sent - 1)));
+	}
+
+	/* One entry said again and again, each time newer, is a record each. */
+	for (unsigned n = 0; n < most; n++) index.append(A_HUB, "flooded", posted(7, 1000000 + n));
+	EXO_ASSERT(std::filesystem::file_size(index.pathFor(A_HUB, "flooded")) < most * 250);
+
+	index.forget(A_HUB, "flooded");
+	return 1;
+});
 
 EXO_TEST(boardindex_forget_removes_the_index,
 {

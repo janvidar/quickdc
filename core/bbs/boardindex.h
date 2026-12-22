@@ -22,7 +22,8 @@ namespace QuickDC {
 /**
  * What a hub said is on a board, kept so that a board is there before the hub is.
  *
- * One file per board per hub, appended a record at a time and never rewritten.
+ * One file per board per hub, appended a record at a time, and rewritten only when
+ * it has reached MAX_RECORDS.
  * An index only grows at its end - an entry is immutable except for withdrawal,
  * and a withdrawal is itself an append - and an append is the one write that
  * leaves a reader either the whole of the old file or the whole of the new one,
@@ -31,11 +32,9 @@ namespace QuickDC {
  *
  * Nothing is dropped as it ages. Both halves of a subscription arrive as one
  * stream and are indistinguishable, so what is held is what has been seen, and
- * cursor() is where a subscription picks the stream up again. A hub that sends
- * entries for ever therefore grows this file for ever, which is deliberate: the
- * bound a client is asked to keep is on the documents, which are as large as their
- * authors made them, and not on the entries, which are a few hundred bytes each -
- * see PostStore::Bounds.
+ * cursor() is where a subscription picks the stream up again. What bounds the file
+ * is the number of its records: past MAX_RECORDS the oldest entries go, so a hub
+ * that sends entries for ever fills neither the disk nor the memory.
  *
  * Entries are scoped to the hub that sent them, and that is why the key is a hub
  * and a board rather than a board alone. The board, the timestamp, the thread
@@ -80,6 +79,9 @@ namespace QuickDC {
 class BoardIndex {
 
 	public:
+		/** The records one file may hold; when it does, the newest half of its entries are kept. */
+		static constexpr size_t MAX_RECORDS = 20000;
+
 		/**
 		 * Whether what is held for a board can still be caught up with.
 		 *
@@ -292,6 +294,12 @@ class BoardIndex {
 		 */
 		View view(const std::string& hubUrl, const std::string& board) const;
 
+		/** Whether the newest that board's hub said of 'tth' is that it is there. */
+		bool isLive(const std::string& hubUrl, const std::string& board, const std::string& tth) const;
+
+		/** A hub other than 'hubUrl' that has 'tth' on a board, by its last word on it; empty for none. */
+		std::string liveElsewhere(const std::string& hubUrl, const std::string& tth) const;
+
 		/** Whether anything has been written for this board on this hub. */
 		bool contains(const std::string& hubUrl, const std::string& board) const;
 
@@ -314,6 +322,11 @@ class BoardIndex {
 	private:
 		/** What is held in memory for one board's index; see 'cached'. */
 		struct Cached {
+			std::string hubUrl;
+
+			/** How many records the file has; see MAX_RECORDS. */
+			size_t records = 0;
+
 			/** The timestamp held for each hash, which is all append() decides on. */
 			std::map<std::string, uint64_t> held;
 
@@ -379,8 +392,15 @@ class BoardIndex {
 		           const std::string& hubUrl, const std::string& board,
 		           const std::string& record);
 
+		/** Write the file afresh with the newest half of what it may hold; false leaves it as it was. */
+		bool compact(const std::string& hubUrl, const std::string& board);
+
+		/** remember() every board there is a file for. */
+		void rememberAll() const;
+
 		std::string directory;
 		bool usable;
+		mutable bool allRemembered = false;
 
 		/**
 		 * What is held for each board, by hub and board rather than by the file.
