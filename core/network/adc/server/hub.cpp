@@ -399,7 +399,12 @@ const char* clientType(ADC::LocalHub::Credentials credentials)
 
 void ADC::LocalHub::Hub::onINF(ADC::Command* cmd) {
 	CHECK_SID_OK();
-	
+
+	if (!user->allowINF(strlen(cmd->getRawCommand()))) {
+		expire(user, "212", "Flooding the hub");
+		return;
+	}
+
 	if (user->setINF(cmd, this)) {
 		if (user->state == State_Identify) {
 			if (isOwner && user->socket && isOwner(*user->socket)) {
@@ -465,7 +470,8 @@ void ADC::LocalHub::Hub::admit(ADC::LocalHub::User* user) {
 		for (size_t n = 0; n < users.size(); n++) {
 			ADC::Command* u_inf = users[n]->command_inf;
 			if (users[n]->state == State_Normal && u_inf) {
-				send(u_inf, user, true);
+				/* Written out as it goes: held to the end, a full hub is more than the queue takes. */
+				send(u_inf, user, user->getSendQueueSize() < maxSendQ / 2);
 			}
 		}
 		

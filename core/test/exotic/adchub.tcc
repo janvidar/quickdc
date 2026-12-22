@@ -2548,3 +2548,136 @@ EXO_TEST(adchub_a_user_through_tor_has_no_address,
 	return 1;
 });
 
+/* ------------------------------------------------------------------------- */
+/* What one user may do to the others                                        */
+/* ------------------------------------------------------------------------- */
+
+static size_t longestLine(const Client& client)
+{
+	size_t longest = 0;
+	for (const std::string& line : client.log) longest = std::max(longest, line.size());
+	return longest;
+}
+
+static void settle(Client& client)
+{
+	pump([] { return false; }, 200);
+	std::string line;
+	while (client.nextLine(line, 20)) { }
+}
+
+/* Everybody who logs in is sent it, so it does not grow a field at a time past what they can read. */
+EXO_TEST(adchub_an_inf_does_not_grow_without_end,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+
+	Client alice, bob;
+	EXO_ASSERT(alice.connect(s.port()));
+	EXO_ASSERT(alice.login(makeIdentity(84), "alice"));
+
+	std::string line;
+	alice.send("BINF " + alice.sid + " XA" + std::string(3000, 'a'));
+	EXO_ASSERT(alice.waitFor("BINF", line));
+	alice.send("BINF " + alice.sid + " XB" + std::string(3000, 'b'));
+	EXO_ASSERT(alice.waitFor("ISTA", line));
+	EXO_ASSERT(line.compare(0, 8, "ISTA 140") == 0);
+
+	/* What it said before stands, and so does the connection. */
+	alice.send("BINF " + alice.sid + " DEstill");
+	EXO_ASSERT(alice.waitFor("BINF", line));
+
+	EXO_ASSERT(bob.connect(s.port()));
+	EXO_ASSERT(bob.login(makeIdentity(85), "bob"));
+	EXO_ASSERT(bob.sawLine({"NIalice", "XAaaa", "DEstill"}));
+	EXO_ASSERT(!bob.sawLine({"XBbbb"}));
+	EXO_ASSERT(longestLine(bob) <= ADC::LocalHub::MAX_USER_INF);
+	return 1;
+});
+
+/* The first of two would be checked, and the last kept. */
+EXO_TEST(adchub_an_inf_naming_a_field_twice_is_refused,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+
+	Client alice, bob;
+	EXO_ASSERT(alice.connect(s.port()));
+	EXO_ASSERT(alice.login(makeIdentity(86), "alice", "I4127.0.0.1 U41412"));
+
+	std::string line;
+	alice.send("BINF " + alice.sid + " I4127.0.0.1 I4192.0.2.7 U41412 U453");
+	EXO_ASSERT(alice.waitFor("ISTA", line));
+	EXO_ASSERT(line.compare(0, 8, "ISTA 143") == 0 && line.find("FBI4") != std::string::npos);
+
+	EXO_ASSERT(bob.connect(s.port()));
+	EXO_ASSERT(bob.login(makeIdentity(87), "bob"));
+	EXO_ASSERT(bob.sawLine({"NIalice", "I4127.0.0.1"}));
+	EXO_ASSERT(!bob.sawLine({"192.0.2.7"}));
+	EXO_ASSERT(!alice.sawLine({"192.0.2.7"}));
+
+	Client twice;
+	EXO_ASSERT(twice.connect(s.port()));
+	EXO_ASSERT(!twice.login(makeIdentity(88), "one", "NItwo"));
+	EXO_ASSERT(twice.sawLine({"ISTA 243", "FBNI"}));
+	return 1;
+});
+
+/* An INF is never dropped for a slow reader, so a burst of them is the sender's to answer for. */
+EXO_TEST(adchub_a_flood_of_infs_is_measured_in_bytes,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+
+	Client alice;
+	EXO_ASSERT(alice.connect(s.port()));
+	EXO_ASSERT(alice.login(makeIdentity(89), "alice"));
+
+	for (int n = 0; n < 40; n++)
+		alice.send("BINF " + alice.sid + " DE" + std::string(3000, static_cast<char>('a' + n % 26)));
+
+	std::string line;
+	EXO_ASSERT(alice.waitFor("ISTA", line));
+	EXO_ASSERT(line.compare(0, 8, "ISTA 212") == 0);
+	EXO_ASSERT(pump([&] { return s.hub.users.empty(); }));
+	return 1;
+});
+
+EXO_TEST(adchub_a_user_through_tor_has_no_address_after_an_update_either,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+	s.viaTor = true;
+
+	Client alice;
+	EXO_ASSERT(alice.connect(s.port()));
+	EXO_ASSERT(alice.login(makeIdentity(90), "alice"));
+
+	std::string line;
+	alice.send("BINF " + alice.sid + " I40.0.0.0 U41412 DEhere");
+	EXO_ASSERT(alice.waitFor("BINF", line));
+	EXO_ASSERT(line.find("DEhere") != std::string::npos);
+	EXO_ASSERT(line.find(" I4") == std::string::npos && line.find(" U4") == std::string::npos);
+	return 1;
+});
+
+EXO_TEST(adchub_a_nickname_that_is_not_one_is_refused,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+
+	uint8_t seed = 100;
+	const std::string tooLong(ADC::LocalHub::MAX_USER_NICK + 1, 'n');
+	for (const char* nick : {"admin\\s", "\\sadmin", "ad\\nmin", "ad\tmin", "ad\x7fmin", tooLong.c_str()})
+	{
+		Client c;
+		EXO_ASSERT(c.connect(s.port()));
+		EXO_ASSERT(!c.login(makeIdentity(seed++), nick));
+		EXO_ASSERT(c.sawLine({"ISTA 221"}));
+	}
+
+	Client c;
+	EXO_ASSERT(c.connect(s.port()));
+	EXO_ASSERT(c.login(makeIdentity(seed), "Jan\\sVidar"));
+	return 1;
+});

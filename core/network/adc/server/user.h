@@ -63,6 +63,22 @@ inline constexpr size_t MAX_USER_EXTENSIONS = 64;
 inline constexpr double HUB_COMMAND_RATE = 50.0;
 inline constexpr double HUB_COMMAND_BURST = 200.0;
 
+/**
+ * And in bytes of INF, which is relayed to everybody and never dropped for a slow
+ * reader: a burst of them fills other users' queues, not the sender's.
+ */
+inline constexpr double HUB_INF_RATE = 8.0 * 1024;
+inline constexpr double HUB_INF_BURST = 64.0 * 1024;
+
+/**
+ * The longest INF kept for a user, update upon update. Everybody who logs in is sent
+ * everybody's, and one longer than a line may be would disconnect them.
+ */
+inline constexpr size_t MAX_USER_INF = 4 * 1024;
+
+/** The longest nickname, in bytes. */
+inline constexpr size_t MAX_USER_NICK = 255;
+
 enum State { State_None, State_Protocol, State_Identify, State_Verify, State_Normal, State_WaitDisconnect };
 enum Credentials { Cred_User, Cred_Operator, Cred_Admin };
 
@@ -126,6 +142,9 @@ class User : public Connection {
 		 */
 		bool allowCommand();
 
+		/** As allowCommand(), for the bytes of an INF. */
+		bool allowINF(size_t bytes);
+
 		/**
 		 * The bulletin boards this session follows, and what it has left to spend
 		 * on following them.
@@ -172,7 +191,10 @@ class User : public Connection {
 		size_t getSendQueueSize();
 
 	protected:
-		
+
+		/** Hold the addresses an INF claims to what the connection shows, or drop them. */
+		void checkAddresses(ADC::Command* cmd, Hub* hub);
+
 		ADC::CommandProxy* proxy;
 		enum State state;
 		enum Credentials credentials;
@@ -220,6 +242,8 @@ class User : public Connection {
 		/* Inbound command allowance. See allowCommand(). */
 		double tokens;
 		std::chrono::steady_clock::time_point tokens_filled;
+		double inf_tokens = HUB_INF_BURST;
+		std::chrono::steady_clock::time_point inf_filled = std::chrono::steady_clock::now();
 
 		/** A deferred disconnect is already queued for this user. */
 		bool disconnecting;

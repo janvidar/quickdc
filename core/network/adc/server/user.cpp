@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <map>
+#include <set>
 #include <vector>
 #include <string.h>
 #include <string>
@@ -211,8 +212,47 @@ ADC::LocalHub::User::~User() {
 	}
 }
 
+namespace {
+
+/* The first field an INF names twice, or nothing. */
+std::string repeatedField(ADC::Command* cmd)
+{
+	std::set<std::string_view> seen;
+	for (size_t n = 0; const char* arg = cmd->getArgument(n); n++) {
+		const std::string_view field = std::string_view(arg).substr(0, 2);
+		if (!seen.insert(field).second) return std::string(field);
+	}
+	return std::string();
+}
+
+/* A name that reads as one: no control characters, and no space to tell two alike apart by. */
+bool isNick(std::string_view nick)
+{
+	if (nick.empty() || nick.size() > ADC::LocalHub::MAX_USER_NICK) return false;
+	if (nick.front() == ' ' || nick.back() == ' ') return false;
+	return std::none_of(nick.begin(), nick.end(), [](char c) {
+		const unsigned char u = static_cast<unsigned char>(c);
+		return u < 0x20 || u == 0x7f;
+	});
+}
+
+}
+
 bool ADC::LocalHub::User::setINF(ADC::Command* cmd, ADC::LocalHub::Hub* hub) {
-	
+
+	const bool update = (state == State_Normal);
+
+	if (strlen(cmd->getRawCommand()) > MAX_USER_INF) {
+		INF_SEND_ERROR(this, hub, update ? "140" : "240", "Too much information", 0, 0);
+		return false;
+	}
+
+	/* Before anything is checked: the first of the two would be, and the last kept. */
+	if (const std::string twice = repeatedField(cmd); !twice.empty()) {
+		INF_SEND_ERROR(this, hub, update ? "143" : "243", "Field given twice", "FB", twice);
+		return false;
+	}
+
 	/* These parameters can only be set by the hub, and must
 	   therefore be removed */
 	INF_STRIP_ARGUMENT(cmd, "CT");
@@ -243,7 +283,7 @@ bool ADC::LocalHub::User::setINF(ADC::Command* cmd, ADC::LocalHub::Hub* hub) {
 		INF_STRIP_ARGUMENT(cmd, "ID");
 		INF_STRIP_ARGUMENT(cmd, "PD");
 		INF_STRIP_ARGUMENT(cmd, "NI");
-		INF_CHECK_IP(cmd, socket, hub);
+		checkAddresses(cmd, hub);
 		
 		/*
 		 * One copy for the whole update, not one per argument.
@@ -261,6 +301,12 @@ bool ADC::LocalHub::User::setINF(ADC::Command* cmd, ADC::LocalHub::Hub* hub) {
 			char* arg = cmd->getArgument(n);
 			new_command_inf->removeArgument(arg, 2);
 			new_command_inf->addArgument(arg);
+		}
+
+		if (strlen(new_command_inf->getRawCommand()) > MAX_USER_INF) {
+			delete new_command_inf;
+			INF_SEND_ERROR(this, hub, "140", "Too much information", 0, 0);
+			return false;
 		}
 
 		command_inf->decRef();
@@ -306,7 +352,7 @@ bool ADC::LocalHub::User::setINF(ADC::Command* cmd, ADC::LocalHub::Hub* hub) {
 		
 		const std::string_view claimed(nick);
 
-		if (claimed.empty() || Samurai::Util::iequals(claimed, hub->hubname ? hub->hubname : "")) { /* FIXME: NICK NOT VALID */
+		if (!isNick(claimed) || Samurai::Util::iequals(claimed, hub->hubname ? hub->hubname : "")) {
 			INF_SEND_ERROR(this, hub, "221", "Invalid nick", 0, 0);
 			return false;
 		}
@@ -352,12 +398,7 @@ bool ADC::LocalHub::User::setINF(ADC::Command* cmd, ADC::LocalHub::Hub* hub) {
 			return false;
 		}
 		
-		/* Through Tor there is nothing to check an address against, and none to fill in. */
-		if (viaTor) {
-			for (const char* field : {"I4", "U4", "I6", "U6"}) cmd->removeArgument(field, 2);
-		} else {
-			INF_CHECK_IP(cmd, socket, hub);
-		}
+		checkAddresses(cmd, hub);
 		
 #ifdef QUICKDC_ALLOW_LOOPBACK_AUTH
 		/*
@@ -398,6 +439,15 @@ bool ADC::LocalHub::User::setINF(ADC::Command* cmd, ADC::LocalHub::Hub* hub) {
 	
 	}
 	return false;
+}
+
+void ADC::LocalHub::User::checkAddresses(ADC::Command* cmd, ADC::LocalHub::Hub* hub) {
+	/* Through Tor there is nothing to check an address against, and none to fill in. */
+	if (viaTor) {
+		for (const char* field : {"I4", "U4", "I6", "U6"}) cmd->removeArgument(field, 2);
+		return;
+	}
+	INF_CHECK_IP(cmd, socket, hub);
 }
 
 void ADC::LocalHub::User::addFeature(const std::string& feature) {
@@ -472,6 +522,18 @@ bool ADC::LocalHub::User::allowCommand() {
 	if (tokens < 1.0) return false;
 
 	tokens -= 1.0;
+	return true;
+}
+
+bool ADC::LocalHub::User::allowINF(size_t bytes) {
+	const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+	const std::chrono::duration<double> elapsed = now - inf_filled;
+	inf_filled = now;
+
+	inf_tokens = std::min(HUB_INF_BURST, inf_tokens + elapsed.count() * HUB_INF_RATE);
+	if (inf_tokens < static_cast<double>(bytes)) return false;
+
+	inf_tokens -= static_cast<double>(bytes);
 	return true;
 }
 

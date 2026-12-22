@@ -17,6 +17,7 @@
 #include <string>
 #include "api/bulletins.h"
 #include "network/adc/adccommon.h"
+#include "network/adc/server/boards.h"
 #include "network/adc/server/claimcheck.h"
 
 namespace QuickDC { class Preferences; }
