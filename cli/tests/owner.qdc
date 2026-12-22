@@ -7,6 +7,7 @@ preset application Network Mode advanced
 preset application Network Bind 127.0.0.1
 preset application Network Bind6 ""
 @a preset application Network Port ${PORT}
+@a preset application Network Bind6 ::1
 @b preset application Network Port ${PORT_B}
 @a preset application "Local hub" Enabled 1
 preset application User "Private ID" AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
