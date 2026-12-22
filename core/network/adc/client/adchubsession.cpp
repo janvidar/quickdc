@@ -2688,6 +2688,9 @@ QuickDC::PeerEndpoint ADC::HubSession::ownEndpoint6() const
 
 std::string ADC::HubSession::publishedIPv6() const
 {
+	/* As with I4, what is known of it says where this computer is. */
+	if (QuickDC::torMode(*getCore().config)) return std::string();
+
 	const QuickDC::PeerEndpoint endpoint6 = ownEndpoint6();
 	if (endpoint6.active) return endpoint6.address;
 

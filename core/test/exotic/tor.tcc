@@ -17,6 +17,7 @@
 #include "api/server.h"
 #include "config/preferences.h"
 #include "config/settings.h"
+#include "network/dropcheck.h"
 #include "network/tor.h"
 #include "network/onionservice.h"
 #include "network/adc/adccommon.h"
@@ -645,6 +646,47 @@ EXO_TEST(tor_the_inf_names_our_onion,
 	EXO_ASSERT(h.binf.find(" OA" + std::string(FakeTor::service()) + ".onion") != std::string::npos);
 	EXO_ASSERT(h.binf.find(ADC_EXT_ONIO) != std::string::npos);
 	EXO_ASSERT(h.binf.find(" I40.0.0.0") != std::string::npos);
+	return 1;
+});
+
+/* An IPv6 address found before Tor mode came on says where this computer is just as an IPv4 one does. */
+EXO_TEST(tor_an_ipv6_address_found_earlier_is_not_told,
+{
+	OnionHub h;
+	h.f.core->dropcheck = new QuickDC::DropCheck(h.f.loop(), nullptr);
+	QuickDC::DropVerdict found;
+	found.ran = found.ipv6 = true;
+	found.publicAddress = "2001:db8::17";
+	h.f.core->dropcheck->hold(found);
+	if (!h.ready()) EXO_SKIP("cannot listen");
+	EXO_ASSERT(h.binf.find("2001:db8::17") == std::string::npos);
+	return 1;
+});
+
+/* What was measured on one route is not known on the other. */
+EXO_TEST(tor_what_was_measured_is_forgotten_when_the_mode_changes,
+{
+	for (const bool into : { true, false })
+	{
+		using QuickDC::NetworkMode;
+		Fixture f("127.0.0.1:9050", into ? NetworkMode::Passive : NetworkMode::Tor);
+		f.core->dropcheck = new QuickDC::DropCheck(f.loop(), nullptr);
+		for (const bool ipv6 : { false, true })
+		{
+			QuickDC::DropVerdict found;
+			found.ran = true;
+			found.ipv6 = ipv6;
+			found.publicAddress = ipv6 ? "2001:db8::17" : "198.51.100.17";
+			f.core->dropcheck->hold(found);
+		}
+
+		f.core->config->setString("Network", "Reachability server", "");
+		QuickDC::setNetworkMode(*f.core->config, into ? NetworkMode::Tor : NetworkMode::Passive);
+		f.core->config->setString("Network", "Reachability server", "");
+		f.core->run();
+		EXO_ASSERT(!QuickDC::lastDropVerdict(*f.core, false).ran);
+		EXO_ASSERT(!QuickDC::lastDropVerdict(*f.core, true).ran);
+	}
 	return 1;
 });
 

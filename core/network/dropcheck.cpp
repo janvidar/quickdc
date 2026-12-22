@@ -235,7 +235,7 @@ void QuickDC::DropCheck::internal_finish()
 	 * what is known - to decide whether the other family is still owed a run -
 	 * is answered with this one rather than with what it replaced.
 	 */
-	(result.ipv6 ? held_v6 : held_v4) = result;
+	hold(result);
 
 	const DropVerdict reported = result;
 

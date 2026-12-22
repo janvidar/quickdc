@@ -799,6 +799,18 @@ void QuickDC::Core::Automation::reconcile()
 		mapping.configurationChanged();
 		applyMapping();
 
+		/* Before it is measured anew: what was found on the one route is not said on the other. */
+		if ((plan.mode == NetworkMode::Tor) != (applied.mode == NetworkMode::Tor))
+		{
+			if (core->dropcheck)
+			{
+				if (core->dropcheck->isBusy()) core->dropcheck->cancel();
+				core->dropcheck->forget();
+			}
+			if (core->reachability) core->reachability->forget();
+			if (core->reachability6) core->reachability6->forget();
+		}
+
 		const bool advertisedChanged = plan.mode != applied.mode
 			|| plan.held != applied.held
 			|| plan.keys.activeMode != applied.keys.activeMode

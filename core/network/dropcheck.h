@@ -166,6 +166,12 @@ class DropCheck final : public Drop::ClientEventHandler
 		 */
 		const DropVerdict& verdict(bool ipv6) const { return ipv6 ? held_v6 : held_v4; }
 
+		/** Take 'verdict' as what is known of its family. */
+		void hold(const DropVerdict& verdict) { (verdict.ipv6 ? held_v6 : held_v4) = verdict; }
+
+		/** Drop both, as measured by a route no longer taken. */
+		void forget() { held_v4 = held_v6 = DropVerdict(); }
+
 		/** Which family the run that just ended concerned; see startDropCheck(). */
 		bool lastFamilyWasIPv6() const { return family == Drop::Family::IPv6; }
 
