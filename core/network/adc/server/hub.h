@@ -603,6 +603,9 @@ namespace LocalHub {
 			 */
 			BoardStore* boards;
 
+			/** Posting allowances by address, which a new connection or CID does not renew. */
+			std::map<std::string, AddressPosts> posting;
+
 			/*
 			 * Sweeps the connections. Owned here rather than one per user: a hub
 			 * with a timer each would put every connection's deadline in the

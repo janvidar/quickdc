@@ -1049,7 +1049,7 @@ void ADC::LocalHub::Hub::sendBoardDescriptors(ADC::LocalHub::User* user)
 		if (user->getSubscriptions().wasDescribed(name)) continue;
 
 		QuickDC::Board board;
-		if (!boards->describe(name, user->getCredentials(), board)) continue;
+		if (!boards->describe(name, user->getCredentials(), board, user->isRegistered())) continue;
 
 		/* No descriptor at all where the session may not subscribe. */
 		if (!board.may(QuickDC::Subscribe)) continue;
@@ -1083,7 +1083,7 @@ void ADC::LocalHub::Hub::announceBoard(const std::string& board)
 		if (!user->supportsExtension(ADC_EXT_BULLETIN)) continue;
 
 		QuickDC::Board described;
-		if (!boards->describe(board, user->getCredentials(), described)) continue;
+		if (!boards->describe(board, user->getCredentials(), described, user->isRegistered())) continue;
 
 		/*
 		 * A session that may no longer subscribe is told nothing and stops
@@ -1266,7 +1266,7 @@ void ADC::LocalHub::Hub::onBBL(ADC::Command* cmd) {
 		return;
 	}
 
-	const uint64_t permissions = boards->permissionsFor(named, user->getCredentials());
+	const uint64_t permissions = boards->permissionsFor(named, user->getCredentials(), user->isRegistered());
 
 	if (!permissions) {
 		/*
@@ -1437,7 +1437,7 @@ void ADC::LocalHub::Hub::onBBP(ADC::Command* cmd) {
 		return;
 	}
 
-	const uint64_t permissions = boards->permissionsFor(named, user->getCredentials());
+	const uint64_t permissions = boards->permissionsFor(named, user->getCredentials(), user->isRegistered());
 
 	if (!permissions) {
 		if (boards->exists(named) && boards->registeredOnly(named))
@@ -1545,7 +1545,7 @@ void ADC::LocalHub::Hub::onBBP(ADC::Command* cmd) {
 	}
 
 	QuickDC::Board described;
-	if (!boards->describe(named, user->getCredentials(), described)) {
+	if (!boards->describe(named, user->getCredentials(), described, user->isRegistered())) {
 		refuseBulletin(user, ADC_CODE_BULLETIN_NO_BOARD, "No such board",
 			"BBP", board, tth);
 		return;
@@ -1629,10 +1629,16 @@ void ADC::LocalHub::Hub::onBBP(ADC::Command* cmd) {
 	 * held to less than replying: an existing conversation is bounded by the
 	 * interest of the people in it and starting one is not.
 	 */
-	if (!following.posts.affords() || (thread && !following.threads.affords())) {
-		const uint64_t wait = thread
-			? std::max(following.posts.retryAfter(), following.threads.retryAfter())
-			: following.posts.retryAfter();
+	const bool trusted = user->getCredentials() == Cred_Admin;
+	AddressPosts& here = posting[user->getObservedAddress()];
+
+	const bool spent = !following.posts.affords() || (thread && !following.threads.affords());
+	const bool spentHere = !trusted && (!here.posts.affords() || (thread && !here.threads.affords()));
+
+	if (spent || spentHere) {
+		uint64_t wait = 1;
+		if (spent) wait = std::max(following.posts.retryAfter(), thread ? following.threads.retryAfter() : 1);
+		if (spentHere) wait = std::max({wait, here.posts.retryAfter(), thread ? here.threads.retryAfter() : 1});
 
 		refuseBulletin(user, ADC_CODE_BULLETIN_RATE,
 			thread ? "Too many new threads" : "Too many posts",
@@ -1642,6 +1648,10 @@ void ADC::LocalHub::Hub::onBBP(ADC::Command* cmd) {
 
 	following.posts.spend();
 	if (thread) following.threads.spend();
+	if (!trusted) {
+		here.posts.spend();
+		if (thread) here.threads.spend();
+	}
 
 	/*
 	 * What the author declared, and what this hub attests to. ID, NI, TH and TS are
@@ -2294,6 +2304,8 @@ void ADC::LocalHub::Hub::EventTimeout(Samurai::Timer*) {
 	/* Copied: expire() may broadcast, and a deferred userAdd() processed in the
 	   meantime appends to 'users'. */
 	const std::vector<User*> snapshot(users);
+
+	std::erase_if(posting, [](const auto& address) { return address.second.full(); });
 
 	for (size_t n = 0; n < snapshot.size(); n++) {
 		User* user = snapshot[n];

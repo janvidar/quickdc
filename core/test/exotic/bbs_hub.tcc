@@ -32,6 +32,7 @@
 #include "network/adc/adccommon.h"
 #include "network/adc/cid.h"
 #include "network/adc/parser.h"
+#include "network/adc/server/acl.h"
 #include "network/adc/server/boards.h"
 #include "network/adc/server/hub.h"
 #include "network/adc/server/user.h"
@@ -1960,5 +1961,110 @@ EXO_TEST(bbs_hub_a_full_board_drops_its_oldest_and_says_so,
 	   the hub declared how far back it would go. */
 	const std::vector<QuickDC::BoardEntry> replay = store.since("bounded", 1);
 	EXO_ASSERT_EQ_UINT(replay.size(), 3u);
+	return 1;
+});
+
+/* An account is what being registered is, with or without an operator's rights. */
+EXO_TEST(bbs_hub_a_board_for_registered_users_is_open_to_an_account,
+{
+	configureBoard("members", 15);
+	core->config->setBool("Local hub board members", "Registered only", true);
+
+	ADC::LocalHub::BoardStore store(bbs);
+	core->config->setGroup("Local hub");
+	store.readConfiguration(core->config);
+
+	EXO_ASSERT(store.permissionsFor("members", ADC::LocalHub::Cred_User) == 0);
+	EXO_ASSERT(store.permissionsFor("members", ADC::LocalHub::Cred_User, true) == 15);
+
+	QuickDC::Board described;
+	EXO_ASSERT(store.describe("members", ADC::LocalHub::Cred_User, described, true));
+	EXO_ASSERT(described.permissions == 15);
+	core->config->setBool("Local hub board members", "Registered only", false);
+	return 1;
+});
+
+EXO_TEST(bbs_hub_somebody_with_an_account_posts_where_somebody_without_may_not,
+{
+	configureBoard("account", 15);
+	core->config->setBool("Local hub board account", "Registered only", true);
+
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.hub.setAccount("member", "secret", ADC::LocalHub::ACL::Authorization::User));
+
+	Client guest, member;
+	std::string line;
+	EXO_ASSERT(guest.connect(s.port()));
+	EXO_ASSERT(guest.login(makeIdentity(140), "guest"));
+	guest.send("HBBP TR" + makeTTH(200) + " SI100 BDaccount SJThread");
+	EXO_ASSERT(guest.waitFor("ISTA", line));
+	EXO_ASSERT(line.find(std::to_string(ADC_CODE_ACCESS_REGISTERED)) != std::string::npos);
+
+	const Identity id = makeIdentity(141);
+	EXO_ASSERT(member.connect(s.port()));
+	member.send("HSUP ADBASE ADTIGR ADBBS0");
+	EXO_ASSERT(member.waitFor("ISID", line));
+	member.sid = line.substr(5, 4);
+	member.send("BINF " + member.sid + " ID" + id.cid + " PD" + id.pid + " NImember");
+	EXO_ASSERT(member.waitFor("IGPA", line));
+
+	const std::string salt = line.substr(5);
+	std::vector<unsigned char> data = {'s', 'e', 'c', 'r', 'e', 't'};
+	std::vector<unsigned char> decoded((salt.size() * 5) >> 3);
+	Samurai::Util::base32_decode(salt, std::span<unsigned char>(decoded));
+	data.insert(data.end(), decoded.begin(), decoded.end());
+	Samurai::Crypto::Digest::Tiger tiger;
+	tiger.update(data.data(), data.size());
+	char answer[40] = { 0, };
+	tiger.digest().getFormattedString(Samurai::Crypto::Digest::HashValue::Format::Base32, answer, sizeof(answer));
+	member.send(std::string("HPAS ") + answer);
+	EXO_ASSERT(pump([&] { return s.hub.countLoggedIn() == 2; }));
+
+	const std::string tth = makeTTH(201);
+	member.send("HBBP TR" + tth + " SI100 BDaccount SJThread");
+	bool posted = false;
+	while (!posted && member.nextLine(line))
+		posted = line.compare(0, 4, "IBBL") == 0 && line.find(tth) != std::string::npos;
+	core->config->setBool("Local hub board account", "Registered only", false);
+	EXO_ASSERT(posted);
+	return 1;
+});
+
+/* Coming back as somebody else does not renew what may be posted. */
+EXO_TEST(bbs_hub_a_new_identity_does_not_renew_what_an_address_may_post,
+{
+	configureBoard("crowded", 15);
+
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+
+	const unsigned each = (unsigned) ADC::LocalHub::BOARD_THREAD_BURST;
+	const unsigned most = each * (unsigned) ADC::LocalHub::BOARD_ADDRESS_SHARE;
+	unsigned accepted = 0;
+	bool refused = false;
+
+	for (unsigned who = 0; who < most / each + 2; who++)
+	{
+		Client poster;
+		EXO_ASSERT(poster.connect(s.port()));
+		EXO_ASSERT(poster.login(makeIdentity(static_cast<uint8_t>(120 + who)), ("poster" + std::to_string(who)).c_str()));
+
+		for (unsigned n = 0; n < each; n++)
+		{
+			const std::string tth = makeTTH(150 + who * each + n);
+			poster.send("HBBP TR" + tth + " SI100 BDcrowded SJThread");
+
+			std::string line;
+			while (poster.nextLine(line))
+			{
+				if (line.compare(0, 4, "ISTA") == 0) { refused = line.find("175") != std::string::npos; break; }
+				if (line.compare(0, 4, "IBBL") == 0 && line.find(tth) != std::string::npos) { accepted++; break; }
+			}
+		}
+	}
+
+	EXO_ASSERT(refused);
+	EXO_ASSERT(accepted >= most && accepted <= most + 1);
 	return 1;
 });

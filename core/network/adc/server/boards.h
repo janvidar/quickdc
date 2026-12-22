@@ -192,6 +192,24 @@ class Allowance {
 };
 
 /**
+ * And what one address may post, whoever it says it is. Several times a session's own,
+ * since a household or everybody through Tor shares one.
+ */
+inline constexpr double BOARD_ADDRESS_SHARE = 4.0;
+
+struct AddressPosts {
+	Allowance posts{BOARD_POST_RATE * BOARD_ADDRESS_SHARE, BOARD_POST_BURST * BOARD_ADDRESS_SHARE};
+	Allowance threads{BOARD_THREAD_RATE * BOARD_ADDRESS_SHARE, BOARD_THREAD_BURST * BOARD_ADDRESS_SHARE};
+
+	/** Nothing is owed, so there is nothing to remember. */
+	bool full() const
+	{
+		return posts.affords(BOARD_POST_BURST * BOARD_ADDRESS_SHARE)
+			&& threads.affords(BOARD_THREAD_BURST * BOARD_ADDRESS_SHARE);
+	}
+};
+
+/**
  * What one session follows, and what it has left to spend on following it.
  *
  * Held per user and gone when the user is, which is one of the four ways a
@@ -420,7 +438,8 @@ class BoardStore {
 		 * do nothing on, which is deliberate: the two are indistinguishable to
 		 * whoever asked, and telling them apart is what a hidden board must not do.
 		 */
-		uint64_t permissionsFor(const std::string& board, Credentials credentials) const;
+		uint64_t permissionsFor(const std::string& board, Credentials credentials,
+		                        bool registered = false) const;
 
 		/**
 		 * Whether a board is configured for registered sessions only.
@@ -439,7 +458,7 @@ class BoardStore {
 		 *         caller's business not to send that.
 		 */
 		bool describe(const std::string& board, Credentials credentials,
-		              QuickDC::Board& out) const;
+		              QuickDC::Board& out, bool registered = false) const;
 
 		/** The entry for a hash on a board, tombstones included, or 0. */
 		const QuickDC::BoardEntry* findEntry(const std::string& board,

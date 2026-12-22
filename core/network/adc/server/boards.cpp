@@ -346,19 +346,14 @@ bool ADC::LocalHub::BoardStore::registeredOnly(const std::string& board) const
 }
 
 uint64_t ADC::LocalHub::BoardStore::permissionsFor(const std::string& board,
-                                                   Credentials credentials) const
+                                                   Credentials credentials,
+                                                   bool registered) const
 {
 	const BoardState* state = find(board);
 	if (!state) return 0;
 
-	/*
-	 * A board reserved for registered sessions is closed to one that has
-	 * authenticated as nothing, whatever its mask says. This hub knows three
-	 * credentials and none of them is 'registered' in the sense the extension's
-	 * code 26 means, so an operator or an administrator is what stands in for it:
-	 * those are the sessions that presented something.
-	 */
-	if (state->registeredOnly && credentials == Cred_User) return 0;
+	/* Closed to a session that has authenticated as nothing, whatever its mask says. */
+	if (state->registeredOnly && credentials == Cred_User && !registered) return 0;
 
 	switch (credentials)
 	{
@@ -372,7 +367,7 @@ uint64_t ADC::LocalHub::BoardStore::permissionsFor(const std::string& board,
 
 bool ADC::LocalHub::BoardStore::describe(const std::string& board,
                                          Credentials credentials,
-                                         QuickDC::Board& out) const
+                                         QuickDC::Board& out, bool registered) const
 {
 	const BoardState* state = find(board);
 	if (!state) return false;
@@ -381,7 +376,7 @@ bool ADC::LocalHub::BoardStore::describe(const std::string& board,
 	described.name = state->name;
 	described.title = state->title;
 	described.description = state->description;
-	described.permissions = permissionsFor(board, credentials);
+	described.permissions = permissionsFor(board, credentials, registered);
 	described.maxSize = state->maxSize;
 	described.oldest = state->oldest;
 
