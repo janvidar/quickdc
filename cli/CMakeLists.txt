@@ -95,6 +95,12 @@ if(QDC_SHELL_TESTS)
                 --quiet ${scripts}/boards-live.qdc)
     set_tests_properties(cli_boards_live PROPERTIES TIMEOUT 120)
 
+    add_test(NAME cli_owner
+        COMMAND ${QDC_SH} ${scenario} 0 - $<TARGET_FILE:qdc>
+                --core a --core b --free-port PORT --free-port PORT_B
+                --quiet ${scripts}/owner.qdc)
+    set_tests_properties(cli_owner PROPERTIES TIMEOUT 120)
+
     add_test(NAME cli_history_replay
         COMMAND ${QDC_SH} ${scenario} 0 - $<TARGET_FILE:qdc>
                 --core a --core b --core c --free-port PORT --free-port PORT_B --free-port PORT_C
@@ -219,8 +225,9 @@ if(QDC_SHELL_TESTS)
     # test|topology|script|definitions (comma separated)
     foreach(spec
             "public_hub_two_lans|public-hub-two-lans|public-hub-two-lans|"
-            "passive_traversal|public-hub-two-lans|passive-traversal|ENCRYPT=0,SECURE=false,KEY=ssl/quickdc.key"
-            "passive_traversal_tls|public-hub-two-lans|passive-traversal|ENCRYPT=1,SECURE=true,KEY=spare"
+            "passive_traversal|public-hub-two-lans|passive-traversal|ENCRYPT=0,SECURE=false,KEY=ssl/quickdc.key,SCHEME=adc"
+            "passive_traversal_tls|public-hub-two-lans|passive-traversal|ENCRYPT=1,SECURE=true,KEY=spare,SCHEME=adc"
+            "passive_traversal_adcs_hub|public-hub-two-lans|passive-traversal|ENCRYPT=1,SECURE=true,KEY=spare,SCHEME=adcs"
             "traversal_symmetric|public-hub-symmetric|traversal-fails|"
             "traversal_one_symmetric|public-hub-one-symmetric|traversal-fails|"
             "reach_upnp|upnp|reach-upnp|"

@@ -5,6 +5,8 @@
 # -D ENCRYPT=1 SECURE=true KEY=spare: ADCS, required. -D ENCRYPT=0 SECURE=false
 # KEY=ssl/quickdc.key: plain ADC - a key with no certificate beside it is left
 # alone rather than replaced, so neither core can present one or claim ADCS.
+# -D SCHEME=adcs: the hub is spoken to encrypted too, so the port each dials from
+# is that of an encrypted connection.
 
 preset application Network Mode advanced
 preset application Network Bind6 ""
@@ -31,12 +33,12 @@ preset application Network Port 4111
 @a wait ShareStatus hashing=false files=1 timeout=30s
 @b wait ShareStatus hashing=false files=1 timeout=30s
 
-@hub open adc://${IP_hub}:4111 as hub
+@hub open ${SCHEME}://${IP_hub}:4111 as hub
 @hub connect hub
 @hub wait HubStatusChanged hub=hub status=LoggedIn timeout=30s
-@a open adc://${IP_hub}:4111 as hub
+@a open ${SCHEME}://${IP_hub}:4111 as hub
 @a connect hub
-@b open adc://${IP_hub}:4111 as hub
+@b open ${SCHEME}://${IP_hub}:4111 as hub
 @b connect hub
 @a wait HubStatusChanged hub=hub status=LoggedIn timeout=30s
 @b wait HubStatusChanged hub=hub status=LoggedIn timeout=30s
@@ -56,5 +58,5 @@ preset application Network Port 4111
 @a wait TransferStarted transfer.upload=true transfer.secure=${SECURE} timeout=30s
 @b wait DownloadCompleted size=3145728 timeout=60s
 @b expect-file downloads/a.bin same-as ../a/share/a.bin
-@a expect-no HubSystemError hub=hub
-@b expect-no HubSystemError hub=hub
+@a expect-no HubSystemError hub=hub message!="Accepting and remembering this hub's certificate on first use"
+@b expect-no HubSystemError hub=hub message!="Accepting and remembering this hub's certificate on first use"

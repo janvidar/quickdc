@@ -381,12 +381,36 @@ void ADC::LocalHub::Hub::onSUP(ADC::Command* cmd) {
 	}
 }
 
+namespace {
+
+/* The client type ADC has a hub announce: registered, operator, or owner with the two below it. */
+const char* clientType(ADC::LocalHub::Credentials credentials)
+{
+	switch (credentials)
+	{
+		case ADC::LocalHub::Cred_Admin:    return "28";
+		case ADC::LocalHub::Cred_Operator: return "4";
+		case ADC::LocalHub::Cred_User:     return "2";
+	}
+	return "2";
+}
+
+}
+
 void ADC::LocalHub::Hub::onINF(ADC::Command* cmd) {
 	CHECK_SID_OK();
 	
 	if (user->setINF(cmd, this)) {
 		if (user->state == State_Identify) {
-			if (isOwner(user) || acl->accountFor(user->cid, user->nick)) askPassword(user);
+			if (isOwner && user->socket && isOwner(*user->socket)) {
+				/* Already said where the build trusts the loopback; see User::setINF(). */
+				if (user->credentials != Cred_Admin) {
+					user->credentials = Cred_Admin;
+					user->command_inf->addArgument("CT", clientType(Cred_Admin));
+				}
+				admit(user);
+			}
+			else if (acl->accountFor(user->cid, user->nick)) askPassword(user);
 			else admit(user);
 		} else {
 			/*
@@ -651,31 +675,6 @@ ADC::LocalHub::Credentials credentialsOf(const ADC::LocalHub::ACL::Authorization
 	}
 }
 
-/* The client type ADC has a hub announce: registered, operator, or owner with the two below it. */
-const char* clientType(ADC::LocalHub::Credentials credentials)
-{
-	switch (credentials)
-	{
-		case ADC::LocalHub::Cred_Admin:    return "28";
-		case ADC::LocalHub::Cred_Operator: return "4";
-		case ADC::LocalHub::Cred_User:     return "2";
-	}
-	return "2";
-}
-
-}
-
-void ADC::LocalHub::Hub::setOwner(const std::string& cid, const std::string& key) {
-	ownerCid = cid;
-	ownerKey = key;
-}
-
-bool ADC::LocalHub::Hub::isOwner(const ADC::LocalHub::User* user) const {
-	if (ownerKey.empty() || ownerCid.empty() || !user->cid || ownerCid != user->cid) return false;
-	if (user->viaTor || !user->socket) return false;
-
-	const Samurai::IO::Net::InetAddress* from = user->socket->getAddress();
-	return from && from->isLoopback();
 }
 
 void ADC::LocalHub::Hub::askPassword(ADC::LocalHub::User* user) {
@@ -699,20 +698,28 @@ void ADC::LocalHub::Hub::onPAS(ADC::Command* cmd) {
 	CHECK_SID_OK();
 	if (user->state != State_Verify) return;
 
-	const bool owner = isOwner(user);
-	const ACL::Authorization* account = owner ? nullptr : acl->accountFor(user->cid, user->nick);
+	const ACL::Authorization* account = acl->accountFor(user->cid, user->nick);
 	const char* given = cmd->getArgument(0);
-	const std::string expected = owner ? passwordAnswer(ownerKey, user->salt)
-		: account ? passwordAnswer(account->password()->getData(), user->salt) : std::string();
+	const std::string expected = account ? passwordAnswer(account->password()->getData(), user->salt) : std::string();
 	user->salt.clear();
 
-	if (expected.empty() || !given || !Samurai::Util::constantTimeEquals(expected.c_str(), given)) {
+	if (!account || !given || !Samurai::Util::constantTimeEquals(expected.c_str(), given)) {
 		QHUB("%s: wrong password for '%s'", ADC::SID::toString(user->sid), user->nick);
 		expire(user, "223", "Invalid password");
 		return;
 	}
 
-	user->credentials = owner ? Cred_Admin : credentialsOf(*account);
+	/* Asked at the INF too, but somebody may have come in since then. */
+	if (lookupUser(user->nick)) {
+		expire(user, "222", "User already logged in.");
+		return;
+	}
+	if (lookupUserCID(user->cid)) {
+		expire(user, "224", "User already logged in.");
+		return;
+	}
+
+	user->credentials = credentialsOf(*account);
 	user->command_inf->addArgument("CT", clientType(user->credentials));
 	admit(user);
 }

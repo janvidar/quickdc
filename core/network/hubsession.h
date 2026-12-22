@@ -15,6 +15,8 @@
 #include <string>
 #include <time.h>
 
+namespace Samurai { namespace IO { namespace Net { class Socket; } } }
+
 namespace QuickDC {
 class Hub;
 class User;
@@ -172,6 +174,9 @@ class HubSession {
 		 * the last thing said about a secured connection is "connected".
 		 */
 		 virtual bool isSecure() const = 0;
+
+		/** The socket the hub is spoken to on, or null where there is none to compare. */
+		virtual const Samurai::IO::Net::Socket* transport() const { return nullptr; }
 
 		/** What TLS on the connection settled on; nothing unless isSecure(). */
 		virtual std::optional<Samurai::IO::Net::TlsFactory::Negotiated> negotiated() const = 0;

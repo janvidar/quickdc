@@ -17,6 +17,8 @@
 #include "api/hub.h"
 #include "api/huburl.h"
 #include <samurai/stdc.h>
+#include <samurai/io/net/inetaddress.h>
+#include <samurai/io/net/socket.h>
 
 QuickDC::HubManager::HubManager(Core& core_)
 	: core(core_)
@@ -69,6 +71,28 @@ void QuickDC::HubManager::remove(QuickDC::Hub* hub) {
 			break;
 		}
 	}
+}
+
+
+bool QuickDC::HubManager::isOtherEndOf(const Samurai::IO::Net::Socket& accepted) const
+{
+	const Samurai::IO::Net::InetAddress* here = accepted.getLocalAddress();
+	const Samurai::IO::Net::InetAddress* there = accepted.getAddress();
+	if (!here || !there || !accepted.getLocalPort() || !accepted.getPort()) return false;
+
+	for (const QuickDC::Hub* hub : hubs)
+	{
+		const Samurai::IO::Net::Socket* ours = hub->session ? hub->session->transport() : nullptr;
+
+		/* Through a proxy, the other end is the proxy's. */
+		if (!ours || ours->isProxied()) continue;
+		if (ours->getLocalPort() != accepted.getPort() || ours->getPort() != accepted.getLocalPort()) continue;
+
+		const Samurai::IO::Net::InetAddress* from = ours->getLocalAddress();
+		const Samurai::IO::Net::InetAddress* to = ours->getAddress();
+		if (from && to && *from == *there && *to == *here) return true;
+	}
+	return false;
 }
 
 

@@ -209,13 +209,6 @@ class Core {
 		QuickDC::Hash::Manager* hash;
 		TransferManager* transfers;
 		ADC::LocalHub::Hub* localHub;
-
-		/**
-		 * What the session the core opens to its own hub logs in with, to be that
-		 * hub's administrator: random, made at start, and kept nowhere but here.
-		 * Empty where the core has no hub, or no randomness to make it from.
-		 */
-		std::string localHubOwnerKey;
 		QuickDC::QueueManager* queue;
 
 		/**

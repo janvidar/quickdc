@@ -724,6 +724,11 @@ bool ADC::HubSession::isSecure() const
 	return socket && socket->isSecure();
 }
 
+const Samurai::IO::Net::Socket* ADC::HubSession::transport() const
+{
+	return socket.get();
+}
+
 std::optional<Samurai::IO::Net::TlsFactory::Negotiated> ADC::HubSession::negotiated() const
 {
 	return socket ? socket->TLSgetNegotiated() : std::nullopt;
@@ -1638,7 +1643,7 @@ bool ADC::HubSession::saltIsUsable(const std::string& salt)
 	 * likes. Said rather than refused: this is the part the user can change, by
 	 * using a hub that offers ADCS.
 	 */
-	if (!secure && !owner)
+	if (!secure)
 	{
 		QERR("Answering a password request over an unencrypted connection to '%s'",
 			address.c_str());

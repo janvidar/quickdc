@@ -11,6 +11,8 @@
 #include <chrono>
 #include <vector>
 
+namespace Samurai { namespace IO { namespace Net { class Socket; } } }
+
 namespace QuickDC {
 
 class Socket;
@@ -68,6 +70,13 @@ class HubManager : public Samurai::TimerListener {
 		 * which is what a FileSource stores.
 		 */
 		Hub* getHubByUrl(const char* url);
+
+		/**
+		 * Whether 'accepted', a connection to this core's own hub, is the far end of
+		 * one of the sessions here: the same connection by both its ends, which no
+		 * other program can hold or pass on.
+		 */
+		bool isOtherEndOf(const Samurai::IO::Net::Socket& accepted) const;
 
 		/** Returns a hub where the given nickname is online, or 0. */
 		Hub* lookupUserByNick(const char* nick);

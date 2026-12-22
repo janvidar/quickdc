@@ -1,0 +1,43 @@
+# Whoever runs a hub is its administrator, told by the connection being the core's
+# own: by any address it is reached at, encrypted or not, whatever account its
+# nickname has, and in Tor mode's identity as in the other. A second core on the
+# same machine with the same private ID, as any hub alice joined could have, is not.
+
+preset application Network Mode advanced
+preset application Network Bind 127.0.0.1
+preset application Network Bind6 ""
+@a preset application Network Port ${PORT}
+@b preset application Network Port ${PORT_B}
+@a preset application "Local hub" Enabled 1
+preset application User "Private ID" AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+@a preset application User Nickname alice
+@b preset application User Nickname mallory
+
+# An account of the owner's own nickname, with a password this core does not have.
+@a hub-account alice secret user
+@a wait LocalHubState accounts.0.nick=alice
+
+@b open adc://127.0.0.1:${PORT} as hub
+@b connect hub
+@b wait HubStatusChanged hub=hub status=LoggedIn timeout=30s
+@b wait UserUpdated hub=hub user.nick=mallory user.op=false
+@b close hub
+
+@a open adc://127.0.0.1:${PORT} as plain
+@a connect plain
+@a wait UserUpdated hub=plain user.nick=alice user.op=true timeout=30s
+@a close plain
+
+@a open adc://localhost:${PORT} as named
+@a connect named
+@a wait UserUpdated hub=named user.nick=alice user.op=true timeout=30s
+@a close named
+
+@a open adcs://127.0.0.1:${PORT} as sealed
+@a connect sealed
+@a wait UserUpdated hub=sealed user.nick=alice user.op=true timeout=30s
+
+# Into Tor mode the session comes back with another client ID, and is still the owner's.
+@a set application Network Mode tor
+@a wait HubNetStatus hub=sealed status=Disconnected timeout=30s
+@a wait UserUpdated hub=sealed user.nick=alice user.op=true timeout=30s
