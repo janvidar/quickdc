@@ -177,7 +177,7 @@ static std::string tthOf(const std::string& path)
 class Download
 {
 	public:
-		Download(const char* leaf, size_t size, bool withTTH = true)
+		Download(const char* leaf, size_t size, bool withTTH = true, bool chosen = false)
 			: bytes(makeBytes(size))
 			, name(std::string("~/downloads/") + leaf)
 			, queue_path(TEST_HOME + "/queue_" + leaf + ".xml")
@@ -191,7 +191,8 @@ class Download
 			queue = std::make_unique<QuickDC::QueueManager>(core, queue_path.c_str());
 			queue->addListener(&watcher);
 
-			file = queue->add(name.c_str(), withTTH ? tth.c_str() : 0, size);
+			const char* const hash = withTTH ? tth.c_str() : 0;
+			file = chosen ? queue->enqueue(name.c_str(), hash, size) : queue->add(name.c_str(), hash, size);
 			if (!file) { ok = false; return; }
 
 			/* As a transfer would have left it: every byte written, but the
@@ -400,5 +401,34 @@ EXO_TEST(queuecomplete_a_file_that_fails_its_hash_is_started_over_and_stays_queu
 	EXO_ASSERT(dl.watcher.verified == 0);
 	EXO_ASSERT(dl.watcher.removed == 0);
 	EXO_ASSERT(!dl.file->isComplete());
+	return 1;
+});
+
+/*
+ * A file that turned up under the name while the download ran is not replaced by
+ * it, whether there was a hash to check or not.
+ */
+EXO_TEST(queuecomplete_a_file_that_appeared_meanwhile_is_not_replaced,
+{
+	for (const bool hashed : { true, false })
+	{
+		Download dl(hashed ? "late.bin" : "later.bin", 5000, hashed, true);
+		EXO_ASSERT(dl.ok);
+		EXO_ASSERT(writeFile(dl.name, "somebody else's"));
+
+		std::string beside = dl.name;
+		beside.insert(beside.rfind('.'), " (1)");
+
+		dl.queue->commitChunk(dl.file, 0, dl.bytes.size());
+		const bool settled = dl.settle();
+		const std::string kept = readFile(dl.name);
+		const std::string came = readFile(beside);
+		removeFile(beside);
+
+		EXO_ASSERT(settled);
+		EXO_ASSERT(kept == "somebody else's");
+		EXO_ASSERT(came == dl.bytes);
+		if (hashed) EXO_ASSERT(dl.watcher.name == beside);
+	}
 	return 1;
 });

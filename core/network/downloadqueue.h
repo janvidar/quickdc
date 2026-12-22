@@ -146,6 +146,13 @@
 #define QUICKDC_QUEUE_MAX_SIZE     (64*1024*1024)
 #define QUICKDC_QUEUE_MAX_ELEMENTS (1000*1000)
 
+/** The longest name or source address read from it, and the longest written. */
+#define QUICKDC_QUEUE_MAX_TEXT       (64*1024)
+#define QUICKDC_QUEUE_MAX_WRITTEN    4096
+
+/** How many names are tried for a download whose own is taken. */
+#define QUICKDC_FREE_NAME_TRIES 1000
+
 namespace Samurai {
 	namespace IO {
 		class Buffer;
@@ -335,7 +342,8 @@ class QueueFile {
 		 * reading - they are whatever we were asked to download to.
 		 */
 		std::string filename;               // local filename
-		std::string tempname;               // local filename + ".part"
+		std::string tempname;               // where it is until then
+		bool replaces = false;              // take filename even where something has it
 		std::string tth;                    // tth, empty if not known
 		uint64_t size;                      // size of file (0 if unknown)
 		Samurai::TimeStamp added;           // the time the file was queued
@@ -638,10 +646,23 @@ class QueueManager {
 	public: /* contents */
 
 		/**
-		 * Queue a file, or return the file already queued under that name.
-		 * @return the queue entry, never 0.
+		 * Queue a file under a name of ours, exactly that one: what is there when
+		 * it finishes is replaced. For a name somebody else had a say in, enqueue().
+		 *
+		 * @return the queue entry, the one already there where it is the same file;
+		 *         0 where the name is queued for another hash, or for none.
 		 */
 		QueueFile* add(const char* filename, const char* tth, uint64_t size);
+
+		/**
+		 * Queue a file somebody chose, as 'filename' or, where that is taken, as
+		 * "name (1).ext" and so on; getLocalFilename() says which. It is chosen
+		 * again when the file finishes, so nothing there by then is replaced.
+		 *
+		 * @return the queue entry, the one already there for this hash; 0 where no
+		 *         free name was found.
+		 */
+		QueueFile* enqueue(const char* filename, const char* tth, uint64_t size);
 
 		/** Add a queue entry. Ownership is taken over. */
 		void add(QueueFile*);
@@ -1042,6 +1063,18 @@ class QueueManager {
 
 		std::string path;      // the queue on disk
 		std::string pathNew;   // written first, then moved into place
+		bool unread = false;   // what is at path could not be read, so is not ours to replace
+
+		/** Whether 'filename' is on disk, being downloaded to, or queued by anything but 'self'. */
+		bool isTaken(const std::string& filename, const QueueFile* self) const;
+
+		/** 'filename', or the first numbered variant of it that is free; empty where none is. */
+		std::string freeName(const std::string& filename, const QueueFile* self) const;
+
+		/** Move a finished download to its name, or to a free one like it. */
+		bool putInPlace(QueueFile* file);
+
+		bool setUnreadAside();
 		std::string listDir;
 };
 

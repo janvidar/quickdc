@@ -547,7 +547,11 @@ struct Search {
 /** Tell no more results for 'search'; what arrives for it from now on is dropped. */
 struct ForgetSearch { uint64_t search = 0; };
 
-/** Queue 'filename' for download; an empty 'tth' leaves it to be found by name. */
+/**
+ * Queue 'filename' for download; an empty 'tth' leaves it to be found by name. A
+ * hash already queued stays as it is. A name that is taken, on disk or in the
+ * queue, is numbered instead, or refused with DownloadRefused.
+ */
 struct Enqueue {
 	std::string filename;
 	std::string tth;
@@ -1127,6 +1131,11 @@ struct TransferError { Transfer transfer; };
 /** Something was added to or left the download queue. */
 struct QueueChanged { };
 
+/** 'filename' was not queued: it is taken, and so is every name tried in its place. */
+struct DownloadRefused {
+	std::string filename;
+};
+
 /** A download matched its hash and has been moved to 'filename'. */
 struct DownloadCompleted {
 	std::string filename;
@@ -1581,6 +1590,7 @@ struct Event {
 		Events::TransferError,
 		Events::QueueChanged,
 		Events::DownloadCompleted,
+		Events::DownloadRefused,
 		Events::TransfersSnapshot,
 		Events::ShareStatus,
 		Events::ShareFolders,

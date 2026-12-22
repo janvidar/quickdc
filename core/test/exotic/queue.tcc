@@ -28,6 +28,8 @@
 #include <string.h>
 #include <string>
 #include <samurai/posix.h>
+#include <filesystem>
+#include <fstream>
 
 /* 39 base32 characters, which is what the reader insists on. */
 #define TTH1 "MWXFLX5NO4T54FMVTGZ6UXER2QKN6J2IGGL3W7A"
@@ -705,3 +707,172 @@ EXO_TEST(queue_a_peer_already_asked_for_a_file_is_not_asked_again,
 	return 1;
 });
 
+/* ------------------------------------------------------------------------- */
+/* The name a download is given                                              */
+/* ------------------------------------------------------------------------- */
+
+namespace {
+
+/* A folder of its own to download into, gone afterwards with what is in it. */
+class Folder {
+	public:
+		Folder()
+		{
+			path = queuePath() + ".d";
+			std::filesystem::create_directories(path);
+		}
+		~Folder()
+		{
+			std::error_code error;
+			std::filesystem::remove_all(path, error);
+		}
+
+		std::string at(const char* leaf) const { return path + "/" + leaf; }
+		void put(const char* leaf, const char* content) const { writeFile(at(leaf), content); }
+
+		std::string read(const std::string& leaf) const
+		{
+			std::ifstream in(path + "/" + leaf, std::ios::binary);
+			return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+		}
+
+		std::string path;
+};
+
+}
+
+EXO_TEST(queue_a_name_on_disk_or_being_downloaded_to_is_not_given_out,
+{
+	Folder in;
+	in.put("report.pdf", "mine");
+	in.put("notes.txt.part", "half of it");
+	in.put(".profile", "mine");
+
+	QuickDC::QueueManager queue(in.at("queue.xml").c_str());
+	QuickDC::QueueFile* report = queue.enqueue(in.at("report.pdf").c_str(), TTH1, 1000);
+	QuickDC::QueueFile* notes = queue.enqueue(in.at("notes.txt").c_str(), TTH2, 1000);
+	QuickDC::QueueFile* hidden = queue.enqueue(in.at(".profile").c_str(), 0, 1000);
+	EXO_ASSERT(report && notes && hidden);
+	if (!report || !notes || !hidden) return 0;
+
+	EXO_ASSERT(report->getLocalFilename() == in.at("report (1).pdf"));
+	EXO_ASSERT(notes->getLocalFilename() == in.at("notes (1).txt"));
+	EXO_ASSERT(hidden->getLocalFilename() == in.at(".profile (1)"));
+	EXO_ASSERT(in.read("report.pdf") == "mine");
+	EXO_ASSERT(in.read("notes.txt.part") == "half of it");
+	return 1;
+});
+
+EXO_TEST(queue_a_name_queued_for_something_else_is_not_joined,
+{
+	Folder in;
+	QuickDC::QueueManager queue(in.at("queue.xml").c_str());
+
+	QuickDC::QueueFile* hashed = queue.enqueue(in.at("report.pdf").c_str(), TTH1, 1000);
+	QuickDC::QueueFile* plain = queue.enqueue(in.at("notes.txt").c_str(), 0, 1000);
+	EXO_ASSERT(hashed && plain);
+	if (!hashed || !plain) return 0;
+
+	/* Another hash under a queued name, and one under a name queued with none. */
+	QuickDC::QueueFile* other = queue.enqueue(in.at("report.pdf").c_str(), TTH2, 2000);
+	EXO_ASSERT(other && other != hashed && other->getLocalFilename() == in.at("report (1).pdf"));
+	queue.remove(other);
+	other = queue.enqueue(in.at("notes.txt").c_str(), TTH2, 2000);
+	EXO_ASSERT(other && other != plain && other->getLocalFilename() == in.at("notes (1).txt"));
+	EXO_ASSERT(plain->getTTH() == 0);
+	EXO_ASSERT_EQ_UINT(plain->getSize(), 1000u);
+	EXO_ASSERT(std::string(hashed->getTTH()) == TTH1);
+
+	/* Nor is what another entry is downloading into, nor one that would download into another's name. */
+	QuickDC::QueueFile* part = queue.enqueue(in.at("report.pdf.part").c_str(), 0, 10);
+	EXO_ASSERT(part && part->getLocalFilename() == in.at("report.pdf (1).part"));
+	EXO_ASSERT(queue.enqueue(in.at("late.bin.part").c_str(), 0, 10) != 0);
+	QuickDC::QueueFile* late = queue.enqueue(in.at("late.bin").c_str(), 0, 10);
+	EXO_ASSERT(late && late->getLocalFilename() == in.at("late (1).bin"));
+
+	/* The same hash again is the same download, whatever it is called. */
+	const size_t before = queue.size();
+	EXO_ASSERT(queue.enqueue(in.at("called otherwise.pdf").c_str(), TTH1, 1000) == hashed);
+	EXO_ASSERT_EQ_UINT(queue.size(), before);
+
+	/* And a name of our own making is refused rather than shared. */
+	EXO_ASSERT(queue.add(in.at("report.pdf").c_str(), TTH1, 1000) == hashed);
+	EXO_ASSERT(queue.add(in.at("report.pdf").c_str(), TTH2, 1000) == 0);
+	EXO_ASSERT(queue.add(in.at("notes.txt").c_str(), TTH1, 1000) == 0);
+	return 1;
+});
+
+EXO_TEST(queue_a_name_with_every_number_taken_is_refused,
+{
+	Folder in;
+	in.put("a.b", "");
+	for (int n = 1; n <= QUICKDC_FREE_NAME_TRIES; n++)
+		in.put(("a (" + std::to_string(n) + ").b").c_str(), "");
+
+	QuickDC::QueueManager queue(in.at("queue.xml").c_str());
+	EXO_ASSERT(queue.enqueue(in.at("a.b").c_str(), TTH1, 1000) == 0);
+	EXO_ASSERT_EQ_UINT(queue.size(), 0u);
+	return 1;
+});
+
+/* What an entry read back from the queue had is its own, and is gone on with. */
+EXO_TEST(queue_a_download_taken_up_again_keeps_its_own_part,
+{
+	Folder in;
+	const std::string name = in.at("half.bin");
+	in.put("half.bin.part", "0123456789");
+	in.put("queue.xml", ("<DownloadQueue version=\"1\"><File name=\"" + name
+		+ "\" size=\"20\" tth=\"" TTH1 "\"><Chunk start=\"0\" end=\"10\"/></File></DownloadQueue>").c_str());
+
+	QuickDC::QueueManager queue(in.at("queue.xml").c_str());
+	QuickDC::QueueFile* file = queue.enqueue(name.c_str(), TTH1, 20);
+	EXO_ASSERT(file != 0);
+	if (!file) return 0;
+	EXO_ASSERT(file->getLocalFilename() == name);
+	EXO_ASSERT(file->getTempFilename() == name + ".part");
+	EXO_ASSERT_EQ_UINT(file->getDoneBytes(), 10u);
+	EXO_ASSERT(in.read("half.bin.part") == "0123456789");
+	return 1;
+});
+
+/* ------------------------------------------------------------------------- */
+/* A queue file that is always readable, or else kept                        */
+/* ------------------------------------------------------------------------- */
+
+EXO_TEST(queue_what_a_source_calls_a_file_never_makes_the_queue_unreadable,
+{
+	Folder in;
+	const std::string longName(100 * 1024, 'x');
+	{
+		QuickDC::QueueManager queue(in.at("queue.xml").c_str());
+		QuickDC::QueueFile* file = queue.enqueue(in.at("one.bin").c_str(), TTH1, 1000);
+		EXO_ASSERT(file && queue.enqueue(in.at("two.bin").c_str(), TTH2, 1000));
+		file->addSource(new QuickDC::FileSource("adc://hub.example:412", CID_A, longName.c_str()));
+		file->addSource(new QuickDC::FileSource("adc://hub.example:412", CID_B, "share/one.bin"));
+	}
+
+	QuickDC::QueueManager queue(in.at("queue.xml").c_str());
+	EXO_ASSERT_EQ_UINT(queue.size(), 2u);
+	QuickDC::QueueFile* file = queue.getFileByTTH(TTH1);
+	EXO_ASSERT(file != 0);
+	if (!file) return 0;
+	EXO_ASSERT_EQ_UINT(file->countSources(), 2u);
+	EXO_ASSERT(file->findSource("adc://hub.example:412", CID_A) != 0);
+	return 1;
+});
+
+EXO_TEST(queue_a_queue_that_could_not_be_read_is_not_written_over,
+{
+	Folder in;
+	const char* const broken = "<DownloadQueue version=\"1\"><File name=\"/tmp/a\" size=";
+	in.put("queue.xml", broken);
+	{
+		QuickDC::QueueManager queue(in.at("queue.xml").c_str());
+		EXO_ASSERT(queue.enqueue(in.at("new.bin").c_str(), TTH2, 1000) != 0);
+	}
+
+	EXO_ASSERT(in.read("queue.xml.unread.1") == broken);
+	QuickDC::QueueManager queue(in.at("queue.xml").c_str());
+	EXO_ASSERT_EQ_UINT(queue.size(), 1u);
+	return 1;
+});

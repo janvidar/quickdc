@@ -1018,12 +1018,14 @@ void QuickDC::Api::Service::fetchMedia(HubHandle hub, const ChatAttachment& file
 	}
 	else
 	{
-		told.path = downloadDirectory() + "/" + file.name;
-		if (!core.queue->add(told.path.c_str(), file.tth.c_str(), file.size))
+		const QueueFile* added = core.queue->enqueue((downloadDirectory() + "/" + file.name).c_str(),
+			file.tth.c_str(), file.size);
+		if (!added)
 		{
 			publish(Media{hub, file.tth, file.name, file.size, Media::State::Skipped, Media::Why::Refused, {}});
 			return;
 		}
+		told.path = added->getLocalFilename();
 		if (!hubUrl.empty() && !sender.empty())
 			core.queue->addKnownSource(file.tth.c_str(), hubUrl.c_str(), sender.c_str());
 		core.queue->requestSourceSearch(file.tth.c_str());
@@ -1155,17 +1157,22 @@ void QuickDC::Api::Service::run(const Commands::Enqueue& command)
 {
 	if (!core.queue) return;
 
-	core.queue->add(command.filename.c_str(),
-	                command.tth.empty() ? nullptr : command.tth.c_str(), command.size);
+	if (!core.queue->enqueue(command.filename.c_str(),
+	                         command.tth.empty() ? nullptr : command.tth.c_str(), command.size))
+		publish(Events::DownloadRefused{command.filename});
 }
 
 void QuickDC::Api::Service::run(const Commands::EnqueueFromSearch& command)
 {
 	if (!core.queue || command.hubUrl.empty() || command.sourceId.empty()) return;
 
-	QueueFile* file = core.queue->add(command.filename.c_str(),
+	QueueFile* file = core.queue->enqueue(command.filename.c_str(),
 		command.tth.empty() ? nullptr : command.tth.c_str(), command.size);
-	if (!file) return;
+	if (!file)
+	{
+		publish(Events::DownloadRefused{command.filename});
+		return;
+	}
 
 	const std::string id = core.queue->sourceIdOn(command.hubUrl.c_str(), command.sourceId.c_str());
 	if (file->findSource(command.hubUrl.c_str(), id.c_str())) return;

@@ -29,6 +29,7 @@
 #include <samurai/io/compression.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <span>
 #include <string_view>
 #include <stdio.h>
@@ -531,7 +532,7 @@ class QueueXMLReader : public Samurai::IO::XmlContentHandler
 			limits.maxDepth        = 8;
 			limits.maxElements     = QUICKDC_QUEUE_MAX_ELEMENTS;
 			limits.maxAttributes   = 32;
-			limits.maxTextLength   = 4096;
+			limits.maxTextLength   = QUICKDC_QUEUE_MAX_TEXT;
 
 			const Samurai::IO::XmlError parsed = Samurai::IO::XmlReader::parse(
 				std::string_view(source->ptr(), source->size()), *this, limits);
@@ -1038,25 +1039,120 @@ void QuickDC::QueueManager::removeListener(QueueListener* listener)
 
 QuickDC::QueueFile* QuickDC::QueueManager::add(const char* filename, const char* tth, uint64_t size)
 {
-	QueueFile* existing = getFileByName(filename);
-	if (existing)
+	QueueFile* file = getFileByName(filename);
+	if (file)
 	{
-		/* A search reply may know things the original request did not. */
-		if (!existing->getSize() && size)
-			existing->setSize(size);
-
-		if (existing->tth.empty() && tth)
-		{
-			existing->tth = tth;
-			dirty = true;
-		}
-
-		return existing;
+		if (!tth || file->tth != tth) return 0;
+		if (!file->getSize() && size) file->setSize(size);
+	}
+	else
+	{
+		file = new QueueFile(filename, tth, size);
+		add(file);
 	}
 
-	QueueFile* file = new QueueFile(filename, tth, size);
+	file->replaces = true;
+	return file;
+}
+
+QuickDC::QueueFile* QuickDC::QueueManager::enqueue(const char* filename, const char* tth, uint64_t size)
+{
+	if (!filename || !*filename) return 0;
+
+	if (QueueFile* queued = (tth && *tth) ? getFileByTTH(tth) : 0)
+	{
+		if (!queued->getSize() && size) queued->setSize(size);
+		return queued;
+	}
+
+	const std::string name = freeName(filename, 0);
+	if (name.empty())
+	{
+		QERR("No free name for '%s'; not queueing it", filename);
+		return 0;
+	}
+
+	QueueFile* file = new QueueFile(name.c_str(), tth, size);
 	add(file);
 	return file;
+}
+
+namespace {
+
+/* What names one file on disk; a link to nowhere has its name all the same. */
+bool onDisk(const std::string& path)
+{
+	std::error_code error;
+	const auto status = std::filesystem::symlink_status(path, error);
+	return status.type() != std::filesystem::file_type::not_found;
+}
+
+std::string_view leafOf(std::string_view path)
+{
+	const size_t slash = path.find_last_of("/\\");
+	return slash == std::string_view::npos ? path : path.substr(slash + 1);
+}
+
+}
+
+bool QuickDC::QueueManager::isTaken(const std::string& filename, const QueueFile* self) const
+{
+	const std::string wanted = Samurai::IO::File::resolvePath(filename);
+	const std::string part = wanted + QUICKDC_PART_SUFFIX;
+
+	if (onDisk(wanted)) return true;
+	if (!(self && Samurai::IO::File::resolvePath(self->tempname) == part) && onDisk(part)) return true;
+
+	/* Without regard to case, as some file systems have it. */
+	const auto same = [](const std::string& path, const std::string& other)
+	{
+		return Samurai::Util::iequals(leafOf(path), leafOf(other))
+			&& Samurai::Util::iequals(Samurai::IO::File::resolvePath(path), other);
+	};
+
+	for (const QueueFile* file : files)
+	{
+		if (file == self) continue;
+		if (same(file->filename, wanted) || same(file->tempname, wanted)
+			|| same(file->filename, part) || same(file->tempname, part)) return true;
+	}
+	return false;
+}
+
+std::string QuickDC::QueueManager::freeName(const std::string& filename, const QueueFile* self) const
+{
+	if (!isTaken(filename, self)) return filename;
+
+	const size_t leaf = filename.size() - leafOf(filename).size();
+	size_t dot = filename.rfind('.');
+	if (dot == std::string::npos || dot <= leaf) dot = filename.size();
+
+	for (int n = 1; n <= QUICKDC_FREE_NAME_TRIES; n++)
+	{
+		const std::string name = filename.substr(0, dot) + " (" + std::to_string(n) + ")" + filename.substr(dot);
+		if (!isTaken(name, self)) return name;
+	}
+	return std::string();
+}
+
+bool QuickDC::QueueManager::putInPlace(QueueFile* file)
+{
+	if (!file->replaces)
+	{
+		const std::string name = freeName(file->filename, file);
+		if (name.empty())
+		{
+			QERR("No free name for '%s'; it stays at '%s'", file->getLocalFilename(), file->getTempFilename());
+			return false;
+		}
+		file->filename = name;
+	}
+
+	Samurai::IO::File part(file->getTempFilename());
+	if (part.rename(file->filename)) return true;
+
+	QERR("Unable to rename '%s' to '%s'", file->getTempFilename(), file->getLocalFilename());
+	return false;
 }
 
 void QuickDC::QueueManager::add(QueueFile* file)
@@ -1972,11 +2068,7 @@ void QuickDC::QueueManager::onFileComplete(QueueFile* file)
 		/* Nothing to check it against, so take it at face value. */
 		QDBG("Download complete (unverified): %s", file->getLocalFilename());
 
-		Samurai::IO::File part(file->getTempFilename());
-		if (!part.rename(std::string(file->getLocalFilename())))
-			QERR("Unable to rename '%s' to '%s'", file->getTempFilename(), file->getLocalFilename());
-
-		remove(file);
+		if (putInPlace(file)) remove(file);
 		return;
 	}
 
@@ -2259,8 +2351,7 @@ void QuickDC::QueueManager::processVerifications()
 		{
 			QDBG("Download verified: %s", file->getLocalFilename());
 
-			Samurai::IO::File part(file->getTempFilename());
-			if (part.rename(std::string(file->getLocalFilename())))
+			if (putInPlace(file))
 			{
 				/*
 				 * Announced before the entry is removed: this is the only point
@@ -2270,11 +2361,6 @@ void QuickDC::QueueManager::processVerifications()
 				listeners.notify([file](QueueListener& l) { l.EventQueueFileVerified(file); });
 
 				remove(file);
-			}
-			else
-			{
-				QERR("Unable to rename '%s' to '%s'",
-					file->getTempFilename(), file->getLocalFilename());
 			}
 			continue;
 		}
@@ -2319,6 +2405,7 @@ bool QuickDC::QueueManager::load()
 	if (!file.open(Samurai::IO::File::Mode::Read))
 	{
 		QERR("Unable to open '%s' for reading", path.c_str());
+		unread = true;
 		return false;
 	}
 
@@ -2329,6 +2416,7 @@ bool QuickDC::QueueManager::load()
 	if (got <= 0)
 	{
 		QERR("Unable to read the download queue");
+		unread = true;
 		delete[] temp;
 		return false;
 	}
@@ -2339,6 +2427,7 @@ bool QuickDC::QueueManager::load()
 
 	QueueXMLReader handler(this, &buffer);
 	bool ret = handler.parse();
+	unread = !ret;
 
 	/* Nothing can have been in flight when this was written. */
 	for (size_t n = 0; n < files.size(); n++)
@@ -2351,9 +2440,31 @@ bool QuickDC::QueueManager::load()
 	return ret;
 }
 
+bool QuickDC::QueueManager::setUnreadAside()
+{
+	for (int n = 1; n <= QUICKDC_FREE_NAME_TRIES; n++)
+	{
+		const std::string aside = path + ".unread." + std::to_string(n);
+		if (onDisk(Samurai::IO::File::resolvePath(aside))) continue;
+
+		if (!Samurai::IO::File(path).rename(aside)) break;
+		QERR("The download queue that could not be read is kept as '%s'", aside.c_str());
+		unread = false;
+		return true;
+	}
+
+	QERR("Unable to set aside the download queue that could not be read; not writing over it");
+	return false;
+}
+
 bool QuickDC::QueueManager::save()
 {
 	if (!dirty) return true;
+	if (unread && !setUnreadAside())
+	{
+		lastSaved.reset();
+		return false;
+	}
 
 	Samurai::IO::Buffer* xmlout = new Samurai::IO::Buffer();
 
@@ -2374,6 +2485,12 @@ bool QuickDC::QueueManager::save()
 			continue;
 		}
 
+		if (file->filename.size() > QUICKDC_QUEUE_MAX_WRITTEN)
+		{
+			QERR("Not storing a download whose name is %zu bytes long", file->filename.size());
+			continue;
+		}
+
 		xmlout->append(XML_INDENT "<File name=\"");
 		XML::escape(xmlout, file->getLocalFilename());
 		xmlout->append("\" size=\"");
@@ -2391,6 +2508,19 @@ bool QuickDC::QueueManager::save()
 			FileSource* source = file->getSource(s);
 			char* url = source->toURL();
 			if (!url) continue;
+
+			/* What the source calls it is not needed again: it is asked for by hash. */
+			if (strlen(url) > QUICKDC_QUEUE_MAX_WRITTEN)
+			{
+				free(url);
+				url = FileSource(source->getHubUrl(), source->getClientID(),
+					(std::string("TTH:") + file->tth).c_str()).toURL();
+				if (!url || strlen(url) > QUICKDC_QUEUE_MAX_WRITTEN)
+				{
+					free(url);
+					continue;
+				}
+			}
 
 			xmlout->append(XML_INDENT XML_INDENT "<Source url=\"");
 			XML::escape(xmlout, url);
@@ -2436,9 +2566,6 @@ bool QuickDC::QueueManager::save()
 
 		if (written == static_cast<ssize_t>(length))
 		{
-			Samurai::IO::File target(path);
-			target.remove();
-
 			ret = out.rename(path);
 			if (!ret)
 				QERR("Unable to move '%s' into place", pathNew.c_str());

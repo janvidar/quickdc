@@ -768,6 +768,10 @@ struct Fields {
 		return {"QueueChanged", {}};
 	}
 
+	Out operator()(const Ev::DownloadRefused& e) const
+	{
+		return {"DownloadRefused", {{"filename", e.filename}}};
+	}
 	Out operator()(const Ev::DownloadCompleted& e) const
 	{
 		return {"DownloadCompleted", {{"filename", e.filename}, {"size", e.size}, {"tth", e.tth}}};

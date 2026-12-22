@@ -15,6 +15,7 @@
 #include "api/core.h"
 #include "api/protocol.h"
 #include "config/preferences.h"
+#include "network/downloadqueue.h"
 
 #include <samurai/io/file.h>
 
@@ -113,8 +114,8 @@ class Recorder : public QuickDC::Api::EventSink {
 /* A scratch core whose loop runs on a thread of its own for as long as this lives. */
 class Running {
 	public:
-		Running()
-			: core(new QuickDC::Core(cfg, ses))
+		explicit Running(const std::string& queue = std::string())
+			: core(new QuickDC::Core(cfg, ses, queue))
 		{
 			std::mutex mutex;
 			std::condition_variable started;
@@ -675,5 +676,74 @@ EXO_TEST(service_the_local_hub_is_administered_through_commands,
 
 	std::error_code ignored;
 	std::filesystem::remove_all(home, ignored);
+	return 1;
+});
+
+/*
+ * A name that came in a message is not one to write over anything by: what is on
+ * disk under it, or already queued, stays, and the picture goes beside it.
+ */
+EXO_TEST(service_a_file_fetched_from_chat_takes_nobodys_name,
+{
+	const std::string folder = scratch("downloads");
+	std::filesystem::create_directories(folder);
+	const auto put = [&](const char* leaf, const char* text) {
+		if (FILE* fh = fopen((folder + "/" + leaf).c_str(), "wb")) { fputs(text, fh); fclose(fh); }
+	};
+	const auto sizeOf = [&](const char* leaf) {
+		std::error_code error;
+		const auto size = std::filesystem::file_size(folder + "/" + leaf, error);
+		return error ? static_cast<uintmax_t>(0) : size;
+	};
+	put("report.pdf", "mine");
+	put("half.png.part", "half");
+
+	const std::string first(39, 'A');
+	const std::string second = std::string(38, 'A') + "B";
+	const std::string third = std::string(38, 'A') + "C";
+	const std::string fourth = std::string(38, 'A') + "D";
+	{
+		Running running(folder + "/queue.xml");
+		Recorder recorder;
+		QuickDC::Subscription subscription;
+		running.onCore([&] {
+			running.core->config->setString("Downloads", "Directory", folder);
+			subscription = running.core->subscribe(&recorder);
+		});
+
+		using namespace QuickDC::Api;
+		const auto pathOf = [&](const std::string& tth) {
+			const auto told = recorder.waitForEvent<Events::ChatMedia>(
+				[&](const Events::ChatMedia& e) { return e.tth == tth; });
+			return told ? told->path : std::string();
+		};
+
+		EXO_ASSERT(running.core->submit(Commands::FetchAttachment{0, first, "report.pdf", 9}));
+		EXO_ASSERT(pathOf(first) == folder + "/report (1).pdf");
+		EXO_ASSERT(running.core->submit(Commands::FetchAttachment{0, second, "half.png", 9}));
+		EXO_ASSERT(pathOf(second) == folder + "/half (1).png");
+
+		EXO_ASSERT(running.core->submit(Commands::Enqueue{folder + "/named.bin", "", 77}));
+		EXO_ASSERT(running.core->submit(Commands::FetchAttachment{0, third, "named.bin", 9}));
+		EXO_ASSERT(pathOf(third) == folder + "/named (1).bin");
+
+		EXO_ASSERT(running.core->submit(Commands::EnqueueFromSearch{
+			folder + "/report.pdf", fourth, 9, "adc://hub.example.org:412", fourth, "share/report.pdf"}));
+		std::vector<std::string> names;
+		running.onCore([&] {
+			for (QuickDC::QueueFile* f = running.core->queue->first(); f; f = running.core->queue->next())
+				names.push_back(std::filesystem::path(f->getLocalFilename()).filename().string()
+					+ (f->getTTH() ? "" : "?"));
+		});
+		EXO_ASSERT(names == std::vector<std::string>({"report (1).pdf", "half (1).png", "named.bin?",
+			"named (1).bin", "report (2).pdf"}));
+
+		running.onCore([&] { subscription.reset(); });
+	}
+
+	const bool kept = sizeOf("report.pdf") == 4 && sizeOf("half.png.part") == 4;
+	std::error_code error;
+	std::filesystem::remove_all(folder, error);
+	EXO_ASSERT(kept);
 	return 1;
 });
