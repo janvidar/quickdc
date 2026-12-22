@@ -9,7 +9,10 @@
 # libc++. A flag the toolchain does not understand is left out instead of
 # failing the configure.
 #
-# Call quickdc_harden(<target>) on each target that should get them.
+# Call quickdc_harden(<target>) on each target that should get them, and
+# quickdc_harden_codegen(<target>) on what is shipped but is not this project's
+# to say how to write: the same protections, without the warnings and the
+# visibility.
 
 include(CheckCXXCompilerFlag)
 include(CheckCXXSourceCompiles)
@@ -24,18 +27,27 @@ endif()
 option(QUICKDC_PEDANTIC
     "Add the noisy informational warnings (conversion, old-style-cast, shadow)" OFF)
 
+set(QUICKDC_HARDEN_WARNINGS "")
 set(QUICKDC_HARDEN_COMPILE "")
 set(QUICKDC_HARDEN_LINK "")
 set(QUICKDC_HARDEN_DEFINES "")
 
+# Clang's own, which GCC refuses as an option it does not know: passed on
+# regardless, every probe below fails there and nothing at all is hardened.
+check_cxx_compiler_flag("-Werror=unused-command-line-argument" QDC_HAS_WERROR_UNUSED_ARGUMENT)
+set(_qdc_strict "")
+if(QDC_HAS_WERROR_UNUSED_ARGUMENT)
+    set(_qdc_strict "-Werror=unused-command-line-argument")
+endif()
+
 function(_qdc_try_compile flag var)
-    string(MAKE_C_IDENTIFIER "QDC_HAS${flag}" cv)
+    string(MAKE_C_IDENTIFIER "QDC_TAKES${flag}" cv)
 
     # -Werror=unused-command-line-argument as well as accepting the flag: clang
     # takes some codegen flags for targets that cannot use them and then says so
     # once per translation unit, which is noise rather than protection. Asking
     # for the complaint as an error is what tells the two cases apart.
-    set(CMAKE_REQUIRED_FLAGS "-Werror=unused-command-line-argument")
+    set(CMAKE_REQUIRED_FLAGS "${_qdc_strict}")
     check_cxx_compiler_flag("${flag}" ${cv})
     unset(CMAKE_REQUIRED_FLAGS)
 
@@ -63,7 +75,7 @@ endfunction()
 # unwind through a frame rather than to throw and catch in one.
 #
 function(_qdc_try_compile_unwinds flag var)
-    string(MAKE_C_IDENTIFIER "QDC_UNWINDS${flag}" cv)
+    string(MAKE_C_IDENTIFIER "QDC_UNWINDS_WITH${flag}" cv)
 
     if(CMAKE_CROSSCOMPILING)
         # Nothing can be run, so the question cannot be answered. Left out
@@ -73,7 +85,7 @@ function(_qdc_try_compile_unwinds flag var)
         return()
     endif()
 
-    set(CMAKE_REQUIRED_FLAGS "${flag} -Werror=unused-command-line-argument")
+    set(CMAKE_REQUIRED_FLAGS "${flag} ${_qdc_strict}")
     check_cxx_source_runs("
         struct Boom { int code; };
         __attribute__((noinline)) static void deep() { throw Boom{42}; }
@@ -105,7 +117,7 @@ function(_qdc_try_link flag var)
 endfunction()
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    list(APPEND QUICKDC_HARDEN_COMPILE -Wall -Wextra)
+    list(APPEND QUICKDC_HARDEN_WARNINGS -Wall -Wextra)
 
     # A curated -Werror set. Each of these is either a class of bug this
     # codebase has already shipped - a %s given something that is not a string,
@@ -132,13 +144,13 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
               memset-transposed-args implicit-fallthrough cast-align
               delete-non-virtual-dtor vla tautological-bitwise-compare
               suggest-override inconsistent-missing-override)
-        _qdc_try_compile("-Werror=${w}" QUICKDC_HARDEN_COMPILE)
+        _qdc_try_compile("-Werror=${w}" QUICKDC_HARDEN_WARNINGS)
     endforeach()
 
     if(QUICKDC_PEDANTIC)
         foreach(w pedantic conversion sign-conversion old-style-cast shadow
                   double-promotion)
-            _qdc_try_compile("-W${w}" QUICKDC_HARDEN_COMPILE)
+            _qdc_try_compile("-W${w}" QUICKDC_HARDEN_WARNINGS)
         endforeach()
     endif()
 
@@ -203,21 +215,36 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     _qdc_try_link("-Wl,-z,now"           QUICKDC_HARDEN_LINK)
     _qdc_try_link("-Wl,-z,noexecstack"   QUICKDC_HARDEN_LINK)
     _qdc_try_link("-Wl,-z,separate-code" QUICKDC_HARDEN_LINK)
+elseif(MSVC)
+    # Control Flow Guard, which the linker has to be told of as well. The stack
+    # cookies, DEP and address randomisation are on without being asked for.
+    list(APPEND QUICKDC_HARDEN_COMPILE "$<$<NOT:$<CONFIG:Debug>>:/guard:cf>")
+    list(APPEND QUICKDC_HARDEN_LINK    "$<$<NOT:$<CONFIG:Debug>>:/guard:cf>")
 endif()
 
-function(quickdc_harden target)
+# Position independent objects make a position independent program only where the
+# link says so too, which CMake does once this has been asked.
+include(CheckPIESupported)
+check_pie_supported(LANGUAGES CXX)
+
+function(quickdc_harden_codegen target)
     get_target_property(_type ${target} TYPE)
 
     target_compile_options(${target} PRIVATE ${QUICKDC_HARDEN_COMPILE})
     target_compile_definitions(${target} PRIVATE ${QUICKDC_HARDEN_DEFINES})
-
-    set_target_properties(${target} PROPERTIES
-        POSITION_INDEPENDENT_CODE ON
-        C_VISIBILITY_PRESET hidden
-        CXX_VISIBILITY_PRESET hidden
-        VISIBILITY_INLINES_HIDDEN ON)
+    set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
     if(_type STREQUAL "EXECUTABLE")
         target_link_options(${target} PRIVATE ${QUICKDC_HARDEN_LINK})
     endif()
+endfunction()
+
+function(quickdc_harden target)
+    quickdc_harden_codegen(${target})
+    target_compile_options(${target} PRIVATE ${QUICKDC_HARDEN_WARNINGS})
+
+    set_target_properties(${target} PROPERTIES
+        C_VISIBILITY_PRESET hidden
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON)
 endfunction()
