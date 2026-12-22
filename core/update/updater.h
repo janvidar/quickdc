@@ -8,6 +8,7 @@
 
 #include "api/protocol.h"
 #include "update/feed.h"
+#include "update/version.h"
 
 #include <samurai/io/net/http/client.h>
 #include <samurai/io/net/url.h>
@@ -89,8 +90,13 @@ class Updater final : private Samurai::IO::Net::HTTP::RequestEventHandler,
 		/** The file the package at 'url' is kept as, or empty for one of no kind this installs. */
 		std::string packagePath(const Feed& feed, const std::string& url) const;
 
-		/** Whether 'path' holds exactly what 'feed' signed for. */
-		static bool holds(const std::string& path, const Feed& feed);
+		/**
+		 * The highest version a feed of this channel has offered, kept in the home: a
+		 * signature says who made a feed and not when, so an old one stays good for ever.
+		 */
+		std::optional<Version> highestSeen() const;
+		void rememberSeen(const std::string& version) const;
+		std::string seenPath() const;
 
 		/** Everything in the updates directory but 'keep'. */
 		void sweep(const std::string& keep) const;

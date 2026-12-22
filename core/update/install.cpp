@@ -4,9 +4,13 @@
  */
 
 #include "update/install.h"
+#include "update/feed.h"
+
+#include <samurai/crypto/digest/sha.h>
 
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <system_error>
 
 #if defined(_WIN32)
@@ -28,6 +32,26 @@ extern char** environ;
 #endif
 
 namespace fs = std::filesystem;
+
+namespace {
+
+[[maybe_unused]] const char* const NOT_THE_PACKAGE = "the update is no longer what was downloaded, so it was not installed";
+
+}
+
+bool QuickDC::Update::matches(const std::string& path, uint64_t size, const std::string& sha256)
+{
+	std::error_code ec;
+	if (fs::file_size(path, ec) != size || ec) return false;
+
+	std::ifstream in(path, std::ios::binary);
+	Samurai::Crypto::Digest::Sha256 hash;
+	char chunk[65536];
+	while (in.read(chunk, sizeof(chunk)) || in.gcount() > 0)
+		hash.update(chunk, static_cast<size_t>(in.gcount()));
+	const Samurai::Crypto::Digest::HashValue& digest = hash.digest();
+	return toHex(digest.getData(), digest.size()) == sha256;
+}
 
 QuickDC::Update::Installation QuickDC::Update::currentInstallation()
 {
@@ -94,7 +118,7 @@ bool start(const char* const argv[])
 
 #if defined(__linux__)
 
-bool QuickDC::Update::install(const std::string& package, const Installation& here, std::string& why,
+bool QuickDC::Update::install(const Package& package, const Installation& here, std::string& why,
                               bool relaunch)
 {
 	if (here.appImage.empty())
@@ -111,7 +135,17 @@ bool QuickDC::Update::install(const std::string& package, const Installation& he
 	const fs::path target(here.appImage);
 	const fs::path staged = target.parent_path() / ("." + target.filename().string() + ".update");
 	std::error_code ec;
-	fs::copy_file(package, staged, fs::copy_options::overwrite_existing, ec);
+	/* A link left there would be written through. */
+	fs::remove(staged, ec);
+	if (!ec) fs::copy_file(package.path, staged, ec);
+	if (!ec) fs::permissions(staged, fs::perms::owner_read | fs::perms::owner_write, ec);
+	if (!ec && !matches(staged.string(), package.size, package.sha256))
+	{
+		fs::remove(staged, ec);
+		fs::remove(package.path, ec);
+		why = NOT_THE_PACKAGE;
+		return false;
+	}
 	if (!ec) fs::permissions(staged, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec
 	                                 | fs::perms::others_read | fs::perms::others_exec, ec);
 	if (!ec) fs::rename(staged, target, ec);
@@ -123,7 +157,7 @@ bool QuickDC::Update::install(const std::string& package, const Installation& he
 		return false;
 	}
 
-	fs::remove(package, ec);
+	fs::remove(package.path, ec);
 
 	if (relaunch)
 	{
@@ -150,7 +184,7 @@ bool run(const char* const argv[])
 
 }
 
-bool QuickDC::Update::install(const std::string& package, const Installation& here, std::string& why,
+bool QuickDC::Update::install(const Package& package, const Installation& here, std::string& why,
                               bool relaunch)
 {
 	if (here.bundle.empty())
@@ -167,12 +201,31 @@ bool QuickDC::Update::install(const std::string& package, const Installation& he
 	const fs::path parent = bundle.parent_path();
 	const std::string tag = std::to_string(getpid());
 	const fs::path staging = parent / (".QuickDC-update-" + tag);
+	const fs::path archive = staging / "package.zip";
 	const fs::path aside = parent / (".QuickDC-old-" + tag + ".app");
 
 	std::error_code ec;
 	fs::remove_all(staging, ec);
+	fs::create_directory(staging, ec);
+	if (!ec) fs::permissions(staging, fs::perms::owner_all, ec);
+	if (!ec) fs::copy_file(package.path, archive, ec);
+	if (ec)
+	{
+		why = "the update could not be copied beside " + here.bundle + ": " + ec.message();
+		fs::remove_all(staging, ec);
+		return false;
+	}
+	if (!matches(archive.string(), package.size, package.sha256))
+	{
+		fs::remove_all(staging, ec);
+		fs::remove(package.path, ec);
+		why = NOT_THE_PACKAGE;
+		return false;
+	}
+
+	const std::string archive_path = archive.string();
 	const std::string staging_path = staging.string();
-	const char* const unpack[] = {"/usr/bin/ditto", "-x", "-k", package.c_str(), staging_path.c_str(), nullptr};
+	const char* const unpack[] = {"/usr/bin/ditto", "-x", "-k", archive_path.c_str(), staging_path.c_str(), nullptr};
 	if (!run(unpack))
 	{
 		fs::remove_all(staging, ec);
@@ -211,7 +264,7 @@ bool QuickDC::Update::install(const std::string& package, const Installation& he
 	std::error_code ignored;
 	fs::remove_all(aside, ignored);
 	fs::remove_all(staging, ignored);
-	fs::remove(package, ignored);
+	fs::remove(package.path, ignored);
 
 	if (relaunch)
 	{
@@ -224,7 +277,7 @@ bool QuickDC::Update::install(const std::string& package, const Installation& he
 
 #elif defined(_WIN32)
 
-bool QuickDC::Update::install(const std::string& package, const Installation& here, std::string& why,
+bool QuickDC::Update::install(const Package& package, const Installation& here, std::string& why,
                               bool relaunch)
 {
 	if (here.executable.empty())
@@ -249,7 +302,17 @@ bool QuickDC::Update::install(const std::string& package, const Installation& he
 	}
 	CoTaskMemFree(programs);
 
-	std::wstring command = L"\"" + fs::path(package).wstring() + L"\""
+	/* Held open against writing and renaming from before it is checked until it has been started. */
+	const HANDLE guard = CreateFileW(fs::path(package.path).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+	                                 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (guard == INVALID_HANDLE_VALUE || !matches(package.path, package.size, package.sha256))
+	{
+		if (guard != INVALID_HANDLE_VALUE) CloseHandle(guard);
+		why = NOT_THE_PACKAGE;
+		return false;
+	}
+
+	std::wstring command = L"\"" + fs::path(package.path).wstring() + L"\""
 		L" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NORESTARTAPPLICATIONS"
 		+ std::wstring(everyone ? L" /ALLUSERS" : L" /CURRENTUSER")
 		+ L" /DIR=\"" + directory.wstring() + L"\""
@@ -258,10 +321,13 @@ bool QuickDC::Update::install(const std::string& package, const Installation& he
 	STARTUPINFOW startup {};
 	startup.cb = sizeof(startup);
 	PROCESS_INFORMATION process {};
-	if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE,
-	                    DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &startup, &process))
+	const bool started = CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE,
+	                    DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &startup, &process);
+	const DWORD error = started ? 0 : GetLastError();
+	CloseHandle(guard);
+	if (!started)
 	{
-		why = "the installer could not be started (error " + std::to_string(GetLastError()) + ")";
+		why = "the installer could not be started (error " + std::to_string(error) + ")";
 		return false;
 	}
 	CloseHandle(process.hThread);
@@ -271,7 +337,7 @@ bool QuickDC::Update::install(const std::string& package, const Installation& he
 
 #else
 
-bool QuickDC::Update::install(const std::string&, const Installation&, std::string& why, bool)
+bool QuickDC::Update::install(const Package&, const Installation&, std::string& why, bool)
 {
 	why = "this platform has no packages to update from";
 	return false;

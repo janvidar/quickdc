@@ -6,6 +6,7 @@
 #ifndef HAVE_QUICKDC_UPDATE_INSTALL_H
 #define HAVE_QUICKDC_UPDATE_INSTALL_H
 
+#include <cstdint>
 #include <string>
 
 namespace QuickDC {
@@ -25,20 +26,33 @@ struct Installation {
 	std::string executable;
 };
 
+/** A package as an UpdateReady names it, with what the feed signed for. */
+struct Package {
+	std::string path;
+	uint64_t size = 0;
+	std::string sha256;
+};
+
+/** Whether the file at 'path' is 'size' bytes with that SHA-256, in lower case hex. */
+bool matches(const std::string& path, uint64_t size, const std::string& sha256);
+
 /** This program's installation, as the platform describes it. */
 Installation currentInstallation();
 
 /**
- * Put 'package' (an UpdateReady's path) in place of 'here', as the program exits:
+ * Put 'package' in place of 'here', as the program exits:
  * done before this returns on Linux and macOS, and on Windows by an installer
  * started detached, which waits for this process to go.
+ *
+ * It may have waited for days since it was downloaded, so it is held to what was
+ * signed for again, and what is checked is the copy that is installed.
  *
  * @param relaunch start the new version once it is in place. On Windows the
  *        installer does that, when it is done.
  * @return false with 'why' saying so, leaving the installation as it was; true
  *         with 'why' filled in where it is in place and could not be started.
  */
-bool install(const std::string& package, const Installation& here, std::string& why,
+bool install(const Package& package, const Installation& here, std::string& why,
              bool relaunch = false);
 
 }

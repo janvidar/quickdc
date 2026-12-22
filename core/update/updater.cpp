@@ -6,6 +6,7 @@
 #include "quickdc.h"
 #include "update/updater.h"
 #include "update/keys.h"
+#include "update/install.h"
 #include "update/version.h"
 
 #include "config/preferences.h"
@@ -315,6 +316,14 @@ void QuickDC::Update::Updater::feedArrived(const std::string& body)
 		return;
 	}
 
+	const std::optional<Version> highest = highestSeen();
+	if (highest && isNewer(*highest, *offered))
+	{
+		fail(Why::Older, "the feed offers " + feed->version + ", which is older than it has offered before");
+		return;
+	}
+	if (!highest || isNewer(*offered, *highest)) rememberSeen(feed->version);
+
 	if (current && !isNewer(*offered, *current))
 	{
 		/* Whatever was kept has been installed by now, or been overtaken. */
@@ -344,9 +353,9 @@ void QuickDC::Update::Updater::feedArrived(const std::string& body)
 		return;
 	}
 
-	if (holds(path, *feed))
+	if (matches(path, feed->size, feed->sha256))
 	{
-		publish(Api::Events::UpdateReady{feed->version, path});
+		publish(Api::Events::UpdateReady{feed->version, path, feed->size, feed->sha256});
 		finish();
 		return;
 	}
@@ -386,6 +395,8 @@ void QuickDC::Update::Updater::packageArrived(const std::string& body)
 	const std::string partial = path + ".partial";
 	std::error_code ec;
 	std::filesystem::create_directories(directory(), ec);
+	std::filesystem::permissions(directory(), std::filesystem::perms::owner_all, ec);
+	std::filesystem::remove(partial, ec);
 
 	{
 		std::ofstream out(partial, std::ios::binary | std::ios::trunc);
@@ -408,7 +419,7 @@ void QuickDC::Update::Updater::packageArrived(const std::string& body)
 	}
 
 	sweep(path);
-	publish(Api::Events::UpdateReady{feed.version, path});
+	publish(Api::Events::UpdateReady{feed.version, path, feed.size, feed.sha256});
 	finish();
 }
 
@@ -451,18 +462,24 @@ std::string QuickDC::Update::Updater::packagePath(const Feed& feed, const std::s
 	return directory() + "/QuickDC-" + feed.version + "-" + feed.platform + kind;
 }
 
-bool QuickDC::Update::Updater::holds(const std::string& path, const Feed& feed)
+std::string QuickDC::Update::Updater::seenPath() const
 {
-	std::error_code ec;
-	if (std::filesystem::file_size(path, ec) != feed.size || ec) return false;
+	return home + "/update-seen-" + channel;
+}
 
-	std::ifstream in(path, std::ios::binary);
-	Samurai::Crypto::Digest::Sha256 hash;
-	char chunk[65536];
-	while (in.read(chunk, sizeof(chunk)) || in.gcount() > 0)
-		hash.update(chunk, static_cast<size_t>(in.gcount()));
-	const Samurai::Crypto::Digest::HashValue& digest = hash.digest();
-	return toHex(digest.getData(), digest.size()) == feed.sha256;
+std::optional<QuickDC::Update::Version> QuickDC::Update::Updater::highestSeen() const
+{
+	std::string version;
+	std::ifstream in(seenPath());
+	if (!std::getline(in, version)) return std::nullopt;
+	return parseVersion(version);
+}
+
+void QuickDC::Update::Updater::rememberSeen(const std::string& version) const
+{
+	std::ofstream out(seenPath(), std::ios::trunc);
+	out << version << '\n';
+	if (!out.flush()) QERR("Update: %s could not be written", seenPath().c_str());
 }
 
 void QuickDC::Update::Updater::sweep(const std::string& keep) const

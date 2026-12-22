@@ -1,7 +1,7 @@
 # The updater: a newer version fetched, checked and kept; asked again, it is
 # already in hand; nothing newer said as such; a forged signature, a package that
 # is not what the feed signed for, a feed for another channel and a package
-# outside the feed's directory each refused, and so a feed without its ML-DSA-87
+# outside the feed's directory each refused, and one older than was seen before, and so a feed without its ML-DSA-87
 # signature or with another key's; and nothing asked once updates are
 # turned off. Feeds are built by update.sh, signed with the test key.
 
@@ -10,23 +10,37 @@ preset application Updates Feed http://127.0.0.1:${HTTP}/good
 
 serve ${HTTP} ${FEEDS}
 
+set application Updates Feed http://127.0.0.1:${HTTP}/old
+update
+wait UpdateCurrent offered=0.0.1
+
+set application Updates Feed http://127.0.0.1:${HTTP}/good
 update
 wait UpdateAvailable version=99.0.0
 wait UpdateReady version=99.0.0 timeout=30s
-expect-served ${HTTP} 2
+expect-served ${HTTP} 3
 
 update
 wait UpdateReady version=99.0.0
-expect-served ${HTTP} 3
+expect-served ${HTTP} 4
+
+set application Updates Feed http://127.0.0.1:${HTTP}/lying
+update
+wait UpdateFailed why=Integrity timeout=30s
+
+set application Updates Feed http://127.0.0.1:${HTTP}/outside
+update
+wait UpdateFailed why=Invalid
 
 # A feed signed by tools/sign-feed.sh, as the publishing step signs them.
 set application Updates Feed http://127.0.0.1:${HTTP}/shell
 update
 wait UpdateReady version=99.0.1 timeout=30s
 
-set application Updates Feed http://127.0.0.1:${HTTP}/old
+# Signed as it should be, but offered before: an old feed served again.
+set application Updates Feed http://127.0.0.1:${HTTP}/good
 update
-wait UpdateCurrent offered=0.0.1
+wait UpdateFailed why=Older
 
 set application Updates Feed http://127.0.0.1:${HTTP}/forged
 update
@@ -42,17 +56,9 @@ set application Updates Feed http://127.0.0.1:${HTTP}/forged-mldsa
 update
 wait UpdateFailed why=BadSignature
 
-set application Updates Feed http://127.0.0.1:${HTTP}/lying
-update
-wait UpdateFailed why=Integrity timeout=30s
-
 set application Updates Feed http://127.0.0.1:${HTTP}/elsewhere
 update
 wait UpdateFailed why=WrongFeed
-
-set application Updates Feed http://127.0.0.1:${HTTP}/outside
-update
-wait UpdateFailed why=Invalid
 
 set application Updates Feed http://127.0.0.1:${HTTP}/missing
 update

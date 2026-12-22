@@ -249,6 +249,7 @@ const char* name(Ev::UpdateFailed::Why why)
 		case W::Invalid:      return "Invalid";
 		case W::BadSignature: return "BadSignature";
 		case W::WrongFeed:    return "WrongFeed";
+		case W::Older:        return "Older";
 		case W::Integrity:    return "Integrity";
 		case W::Storage:      return "Storage";
 	}
@@ -702,7 +703,7 @@ struct Fields {
 
 	Out operator()(const Ev::UpdateReady& e) const
 	{
-		return {"UpdateReady", {{"version", e.version}, {"path", e.path}}};
+		return {"UpdateReady", {{"version", e.version}, {"path", e.path}, {"size", e.size}, {"sha256", e.sha256}}};
 	}
 
 	Out operator()(const Ev::UpdateFailed& e) const

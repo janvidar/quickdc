@@ -60,6 +60,12 @@ struct Scratch {
 	}
 };
 
+/* What every package here holds, "new", as a feed would have signed for it. */
+QuickDC::Update::Package described(const fs::path& path)
+{
+	return {path.string(), 3, "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"};
+}
+
 }
 
 EXO_TEST(install_an_appimage_is_replaced_in_place,
@@ -75,7 +81,7 @@ EXO_TEST(install_an_appimage_is_replaced_in_place,
 	QuickDC::Update::Installation here;
 	here.appImage = running.string();
 	std::string why;
-	EXO_ASSERT(QuickDC::Update::install(package.string(), here, why));
+	EXO_ASSERT(QuickDC::Update::install(described(package), here, why));
 	EXO_ASSERT(slurp(running) == "new");
 
 	/* Runnable, and the package and anything staged gone. */
@@ -86,6 +92,50 @@ EXO_TEST(install_an_appimage_is_replaced_in_place,
 	return true;
 });
 
+/* Days may pass between the download and the quit, and what is in the folder then need not be what was checked. */
+EXO_TEST(install_a_package_changed_since_it_was_checked_is_not_installed,
+{
+	if (!INSTALLS_APPIMAGE) EXO_SKIP("an AppImage is replaced only on Linux");
+
+	for (const char* bytes : {"bad", "newer"})
+	{
+		Scratch scratch;
+		const fs::path running = scratch.root / "QuickDC.AppImage";
+		const fs::path package = scratch.root / "updates-QuickDC-99.0.0.AppImage";
+		scratch.write(running, "old");
+		scratch.write(package, bytes);
+
+		QuickDC::Update::Installation here;
+		here.appImage = running.string();
+		std::string why;
+		EXO_ASSERT(!QuickDC::Update::install(described(package), here, why));
+		EXO_ASSERT(!why.empty());
+		EXO_ASSERT(slurp(running) == "old");
+		EXO_ASSERT(!fs::exists(scratch.root / ".QuickDC.AppImage.update"));
+	}
+	return true;
+});
+
+EXO_TEST(install_a_link_left_where_it_is_staged_is_not_followed,
+{
+	if (!INSTALLS_APPIMAGE) EXO_SKIP("an AppImage is replaced only on Linux");
+
+	Scratch scratch;
+	const fs::path running = scratch.root / "QuickDC.AppImage";
+	const fs::path package = scratch.root / "package.AppImage";
+	const fs::path other = scratch.root / "other";
+	scratch.write(running, "old");
+	scratch.write(package, "new");
+	scratch.write(other, "mine");
+	fs::create_symlink(other, scratch.root / ".QuickDC.AppImage.update");
+
+	QuickDC::Update::Installation here;
+	here.appImage = running.string();
+	std::string why;
+	EXO_ASSERT(QuickDC::Update::install(described(package), here, why));
+	return slurp(running) == "new" && slurp(other) == "mine" && !fs::is_symlink(running);
+});
+
 EXO_TEST(install_without_an_installation_changes_nothing,
 {
 	Scratch scratch;
@@ -93,7 +143,7 @@ EXO_TEST(install_without_an_installation_changes_nothing,
 	scratch.write(package, "new");
 
 	std::string why;
-	EXO_ASSERT(!QuickDC::Update::install(package.string(), QuickDC::Update::Installation{}, why));
+	EXO_ASSERT(!QuickDC::Update::install(described(package), QuickDC::Update::Installation{}, why));
 	EXO_ASSERT(!why.empty());
 	return fs::exists(package);
 });
@@ -114,7 +164,7 @@ EXO_TEST(install_into_a_directory_that_cannot_be_written_leaves_the_old_one,
 	QuickDC::Update::Installation here;
 	here.appImage = running.string();
 	std::string why;
-	const bool installed = QuickDC::Update::install(package.string(), here, why);
+	const bool installed = QuickDC::Update::install(described(package), here, why);
 	fs::permissions(directory, fs::perms::owner_all);
 
 	/* Root writes wherever it likes, so there the refusal cannot be seen. */

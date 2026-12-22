@@ -1437,6 +1437,9 @@ struct UpdateReady {
 	std::string version;
 	/** The package, in the home's updates directory. */
 	std::string path;
+	/** What the feed signed for, which the installer holds its own copy to: bytes, and SHA-256 in lower case hex. */
+	uint64_t size = 0;
+	std::string sha256;
 };
 
 struct UpdateFailed {
@@ -1457,6 +1460,8 @@ struct UpdateFailed {
 		BadSignature,
 		/** A feed for another channel or platform than the one asked for. */
 		WrongFeed,
+		/** A feed older than one seen before: an old one served again to hold this version back, or a release withdrawn. */
+		Older,
 		/** The package is not the size or the hash the feed says. */
 		Integrity,
 		/** The package could not be kept on disk. */
