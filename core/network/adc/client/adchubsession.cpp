@@ -795,9 +795,12 @@ void ADC::HubSession::EventSearchReply(QuickDC::Share::SearchReply* reply)
 	const QuickDC::User* user = reply->getRequest()->getUser();
 	QuickDC::Share::File* file = reply->getFile();
 
-	const std::optional<size_t> freeSlots = getCore().transfers && getCore().config
-		? getCore().transfers->freeUploadSlots(QuickDC::Settings::read(*getCore().config, QuickDC::Settings::Slots))
-		: std::nullopt;
+	/* As text at once: GCC 13 takes an optional number kept to the end for one never set. */
+	std::string freeSlots;
+	if (getCore().transfers && getCore().config)
+		if (const auto count = getCore().transfers->freeUploadSlots(
+				QuickDC::Settings::read(*getCore().config, QuickDC::Settings::Slots)))
+			freeSlots = std::to_string(*count);
 
 	/* Without a UDP socket of our own - Tor mode, or none was free - the answer goes through the hub. */
 	const QuickDC::AddressScope hubIs = QuickDC::scopeOfHub(socket.get());
@@ -814,7 +817,7 @@ void ADC::HubSession::EventSearchReply(QuickDC::Share::SearchReply* reply)
 		cmd.addArgument("TR", file->getTTH());
 		cmd.addArgument("TD", "0");
 		cmd.addArgument("TO", req->getToken());
-		if (freeSlots) cmd.addArgument("SL", std::to_string(*freeSlots));
+		if (!freeSlots.empty()) cmd.addArgument("SL", freeSlots);
 
 		Samurai::IO::Buffer buffer;
 		cmd.write(&buffer);
@@ -853,7 +856,7 @@ void ADC::HubSession::EventSearchReply(QuickDC::Share::SearchReply* reply)
 		cmd->addArgument("TR", file->getTTH());
 		cmd->addArgument("TD", "0");
 		cmd->addArgument("TO", req->getToken());
-		if (freeSlots) cmd->addArgument("SL", std::to_string(*freeSlots));
+		if (!freeSlots.empty()) cmd->addArgument("SL", freeSlots);
 
 		send(cmd);
 	}
