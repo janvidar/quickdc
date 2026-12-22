@@ -110,7 +110,7 @@ class BoardIndex {
 		 *        everywhere else in the core. Made if it is not there, every
 		 *        component of it, and every call is a no-op if it cannot be.
 		 */
-		explicit BoardIndex(const std::string& directory);
+		explicit BoardIndex(const std::string& directory, size_t mostRecords = MAX_RECORDS);
 
 		BoardIndex(const BoardIndex&) = delete;
 		BoardIndex& operator=(const BoardIndex&) = delete;
@@ -406,6 +406,7 @@ class BoardIndex {
 		void rememberAll() const;
 
 		std::string directory;
+		size_t mostRecords;
 		bool usable;
 		mutable bool allRemembered = false;
 

@@ -351,8 +351,9 @@ bool make_directories(const std::string& directory)
 
 }
 
-QuickDC::BoardIndex::BoardIndex(const std::string& directory_)
+QuickDC::BoardIndex::BoardIndex(const std::string& directory_, size_t mostRecords_)
 	: directory(directory_)
+	, mostRecords(mostRecords_)
 	, usable(make_directories(directory_))
 {
 }
@@ -572,7 +573,7 @@ bool QuickDC::BoardIndex::append(const std::string& hubUrl, const std::string& b
 		state.withdrawn.erase(entry.tth);
 
 	/* One that could not be written afresh is not tried again at every entry. */
-	if (state.records >= MAX_RECORDS && !compact(hubUrl, board)) state.records = MAX_RECORDS / 2;
+	if (state.records >= mostRecords && !compact(hubUrl, board)) state.records = mostRecords / 2;
 
 	return true;
 }
@@ -581,7 +582,7 @@ bool QuickDC::BoardIndex::compact(const std::string& hubUrl, const std::string& 
 {
 	const std::vector<BoardEntry> all = entries(hubUrl, board);
 	const Cached& state = remember(hubUrl, board);
-	const size_t first = all.size() > MAX_RECORDS / 2 ? all.size() - MAX_RECORDS / 2 : 0;
+	const size_t first = all.size() > mostRecords / 2 ? all.size() - mostRecords / 2 : 0;
 
 	std::string out = std::string(1, RECORD_KEY) + " HU" + escape(hubUrl) + " BD" + escape(board) + "\n";
 	if (state.described) out += std::string(1, RECORD_OLDEST) + " OT" + std::to_string(state.oldest) + "\n";

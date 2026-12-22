@@ -1127,10 +1127,10 @@ EXO_TEST(boardindex_thousands_of_entries_are_not_read_back_one_at_a_time,
 /* A hub that sends entries for ever fills neither the disk nor the memory: the oldest go. */
 EXO_TEST(boardindex_a_board_holds_only_so_many_records,
 {
-	const size_t most = QuickDC::BoardIndex::MAX_RECORDS;
+	const size_t most = 1000;
 	const unsigned sent = static_cast<unsigned>(most + most / 4);
 
-	QuickDC::BoardIndex index(INDEX_HOME);
+	QuickDC::BoardIndex index(INDEX_HOME, most);
 	index.describe(A_HUB, described("flooded", 1));
 	for (unsigned n = 0; n < sent; n++)
 	{
@@ -1139,7 +1139,7 @@ EXO_TEST(boardindex_a_board_holds_only_so_many_records,
 		if (n == most - 100) index.markRead(A_HUB, "flooded", root(n));
 	}
 
-	QuickDC::BoardIndex reread(INDEX_HOME);
+	QuickDC::BoardIndex reread(INDEX_HOME, most);
 	for (QuickDC::BoardIndex* one : {&index, &reread})
 	{
 		const std::vector<QuickDC::BoardEntry> kept = one->entries(A_HUB, "flooded");
