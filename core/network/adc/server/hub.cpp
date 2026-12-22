@@ -502,54 +502,57 @@ void ADC::LocalHub::Hub::onRES(ADC::Command* cmd) {
 void ADC::LocalHub::Hub::onMSG(ADC::Command* cmd) {
 	CHECK_SID_OK();
 	
-	ADC::LocalHub::User* target = lookupUser(ADC::SID::fromString(cmd->getTargetID()));
-	if (user->state == State_Normal) {
-		if (target) {
-			if (target->state == State_Normal)
-				send(cmd, target);
-		} else {
-			/*
-			 * Held in a local and tested once. 'BMSG <sid>' parses cleanly with
-			 * the only argument consumed as the source ID, which leaves no
-			 * message at all - and the else branch went on to hand that to
-			 * strlen().
-			 */
-			const char* line = cmd->getArgument(0);
-			if (!line) return;
+	if (user->state != State_Normal) return;
 
-			if (line[0] == ADC_HUB_SERVICE_PREFIX)
-				services->invoke(cmd);
-			else {
-				/*
-				 * Stamped with the time the hub relayed it, which HIS0 asks of every
-				 * line of main chat: it is what a returning client names in HT, on
-				 * the hub's clock rather than its own. A stamp the sender put there
-				 * is the sender's word, and is replaced. Written down under the same
-				 * time, so that a replay of the line matches what the client held.
-				 */
-				const uint64_t now = static_cast<uint64_t>(time(0));
-				while (cmd->haveArgument("TS", 2, 1)) cmd->removeArgument("TS", 2, 1);
-				cmd->addArgument("TS", std::to_string(now));
-
-				onPublicChat(user, cmd, line, now);
-				send(cmd);
-			}
-		}
+	/* Decided on the type and not on whether the target was found: a private message
+	   to somebody who has just left is for nobody, not for everybody. */
+	if (cmd->isCommandDirect() || cmd->isCommandEcho()) {
+		ADC::LocalHub::User* target = lookupUser(ADC::SID::fromString(cmd->getTargetID()));
+		if (target && target->state == State_Normal)
+			send(cmd, target);
+		return;
 	}
+
+	/* 'BMSG <sid>' parses cleanly with the only argument consumed as the source ID,
+	   which leaves no message at all. */
+	const char* line = cmd->getArgument(0);
+	if (!line) return;
+
+	if (line[0] == ADC_HUB_SERVICE_PREFIX) {
+		services->invoke(cmd);
+		return;
+	}
+
+	/* Said to the hub alone, which has nothing to answer it with. */
+	if (cmd->isCommandHub()) return;
+
+	/*
+	 * Stamped with the time the hub relayed it, which HIS0 asks of every
+	 * line of main chat: it is what a returning client names in HT, on
+	 * the hub's clock rather than its own. A stamp the sender put there
+	 * is the sender's word, and is replaced. Written down under the same
+	 * time, so that a replay of the line matches what the client held.
+	 */
+	const uint64_t now = static_cast<uint64_t>(time(0));
+	while (cmd->haveArgument("TS", 2, 1)) cmd->removeArgument("TS", 2, 1);
+	cmd->addArgument("TS", std::to_string(now));
+
+	onPublicChat(user, cmd, line, now);
+	send(cmd);
 }
 
 void ADC::LocalHub::Hub::onSCH(ADC::Command* cmd) {
 	CHECK_SID_OK();
-	ADC::LocalHub::User* target = lookupUser(ADC::SID::fromString(cmd->getTargetID()));
-	if (user->state == State_Normal) {
-		if (target) {
-			if (target->state == State_Normal) {
-				send(cmd, target);
-			}
-		} else {
-			send(cmd);
-		}
+	if (user->state != State_Normal) return;
+
+	if (cmd->isCommandDirect() || cmd->isCommandEcho()) {
+		ADC::LocalHub::User* target = lookupUser(ADC::SID::fromString(cmd->getTargetID()));
+		if (target && target->state == State_Normal)
+			send(cmd, target);
+		return;
 	}
+
+	send(cmd);
 }
 
 void ADC::LocalHub::Hub::onSTA(ADC::Command* cmd) {

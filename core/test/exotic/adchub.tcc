@@ -818,6 +818,65 @@ EXO_TEST(adchub_a_message_with_no_message_does_not_take_the_hub_down,
 	return 1;
 });
 
+/* What was meant for one user, or for the hub, is not published for want of them. */
+EXO_TEST(adchub_a_message_for_nobody_is_not_said_to_everybody,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+
+	Client alice;
+	Client bob;
+	EXO_ASSERT(alice.connect(s.port()));
+	EXO_ASSERT(alice.login(makeIdentity(2), "alice"));
+	EXO_ASSERT(bob.connect(s.port()));
+	EXO_ASSERT(bob.login(makeIdentity(3), "bob"));
+
+	alice.send("DMSG " + alice.sid + " ZZZZ secret");
+	alice.send("EMSG " + alice.sid + " ZZZZ secret");
+	alice.send("DSCH " + alice.sid + " ZZZZ ANsecret");
+	alice.send("ESCH " + alice.sid + " ZZZZ ANsecret");
+	alice.send("HMSG secret");
+	alice.send("BMSG " + alice.sid + " after");
+
+	std::string line;
+	EXO_ASSERT(bob.waitFor("BMSG", line));
+	EXO_ASSERT(line.find("after") != std::string::npos);
+	EXO_ASSERT(!bob.sawLine({"secret"}));
+	EXO_ASSERT(!alice.sawLine({"secret"}));
+	EXO_ASSERT(s.hub.history.size() == 1 && s.hub.history[0].text == "after");
+	return 1;
+});
+
+/* And what has somebody to reach still does. */
+EXO_TEST(adchub_private_messages_searches_and_hub_commands_still_arrive,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+
+	Client alice;
+	Client bob;
+	EXO_ASSERT(alice.connect(s.port()));
+	EXO_ASSERT(alice.login(makeIdentity(2), "alice"));
+	EXO_ASSERT(bob.connect(s.port()));
+	EXO_ASSERT(bob.login(makeIdentity(3), "bob"));
+
+	std::string line;
+	alice.send("DMSG " + alice.sid + " " + bob.sid + " direct");
+	EXO_ASSERT(bob.waitFor("DMSG", line));
+	alice.send("EMSG " + alice.sid + " " + bob.sid + " echoed");
+	EXO_ASSERT(bob.waitFor("EMSG", line));
+	EXO_ASSERT(alice.waitFor("EMSG", line));
+	alice.send("DSCH " + alice.sid + " " + bob.sid + " ANone");
+	EXO_ASSERT(bob.waitFor("DSCH", line));
+	alice.send("BSCH " + alice.sid + " ANall");
+	EXO_ASSERT(bob.waitFor("BSCH", line));
+
+	alice.send("HMSG +version");
+	EXO_ASSERT(pump([&] { return alice.sawLine({"IMSG", "This\\shub\\sis\\srunning"}); }));
+	EXO_ASSERT(s.hub.history.empty());
+	return 1;
+});
+
 /* An INF that is updated over and over. */
 EXO_TEST(adchub_an_inf_is_accumulated_across_updates_and_handed_on_whole,
 {
