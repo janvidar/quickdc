@@ -6013,3 +6013,92 @@ EXO_TEST(hubsession_a_peer_connection_outlives_its_hub,
 	forgetEncryptionSetting();
 	return 1;
 });
+
+/* ------------------------------------------------------------------------- */
+/* What a hub or its users say that is not so                                */
+/* ------------------------------------------------------------------------- */
+
+namespace {
+
+/* When each message was said to have been written. */
+class Timed : public Listener {
+	public:
+		std::vector<uint64_t> times;
+		void EventChat(const QuickDC::User*, const char*, bool, bool, uint64_t when) override { times.push_back(when); }
+		void EventPrivateChat(const QuickDC::User*, const QuickDC::User*, const char*, const char*, bool, bool,
+			uint64_t when) override { times.push_back(when); }
+};
+
+}
+
+EXO_TEST(hubsession_a_message_is_dated_by_its_flag_and_never_ahead,
+{
+	FakeHub fake;
+	Timed listener;
+	if (!fake.listen()) EXO_SKIP("could not listen on a loopback port");
+	Samurai::IO::Net::URL url("adc://127.0.0.1:" + std::to_string(fake.port()));
+	QuickDC::Hub ui(*core, &listener, &url);
+	ui.connect();
+	EXO_ASSERT(fake.accepted());
+	EXO_ASSERT(!loginOn(fake).empty());
+	fake.send("BINF BBBB NIbob");
+
+	const uint64_t before = static_cast<uint64_t>(time(0));
+	/* The text itself, one from the future, and one sent directly, each of which is now. */
+	fake.send("BMSG BBBB TS1000000001");
+	fake.send("BMSG BBBB ahead TS99999999999");
+	fake.send("DMSG BBBB AAAA private PMBBBB TS1000000002");
+	fake.send("BMSG BBBB TS1000000003 TS1000000004");
+	EXO_ASSERT(pump([&] { return listener.times.size() == 4; }));
+	const uint64_t after = static_cast<uint64_t>(time(0));
+
+	for (size_t n = 0; n < 3; n++)
+		EXO_ASSERT(listener.times[n] >= before && listener.times[n] <= after);
+	EXO_ASSERT_EQ_UINT(listener.times[3], 1000000004u);
+	return 1;
+});
+
+EXO_TEST(hubsession_a_number_that_cannot_be_one_is_none,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready && s.login());
+
+	s.say("BINF BBBB NIbob U466948 U6-1 SS-5 SF-1 SL-2 HN-3");
+	const QuickDC::User* bob = s.session->getUser("BBBB");
+	EXO_ASSERT(bob != nullptr);
+	if (!bob) return 0;
+	EXO_ASSERT_EQ_UINT(bob->getPortIPv4(), 0u);
+	EXO_ASSERT_EQ_UINT(bob->getPortIPv6(), 0u);
+	EXO_ASSERT_EQ_UINT(bob->getSharedBytes(), 0u);
+	EXO_ASSERT_EQ_UINT(bob->getSharedFiles(), 0u);
+	EXO_ASSERT_EQ_UINT(bob->getNumSlots(), 0u);
+	EXO_ASSERT_EQ_UINT(bob->getHubsRegular(), 0u);
+	return 1;
+});
+
+/* A status is a code and its words, and either may be missing. */
+EXO_TEST(hubsession_a_status_without_words_is_survived,
+{
+	for (const char* code : { "200", "120", "225", "231", "999", "2" })
+	{
+		Session s;
+		if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+		EXO_ASSERT(s.ready && s.login());
+		s.say(std::string("ISTA ") + code);
+		s.say("ISTA");
+	}
+	return 1;
+});
+
+/* Nobody is on a hub that has not said who we are; under LeakSanitizer, nor is anybody left behind. */
+EXO_TEST(hubsession_a_user_named_before_we_are_is_nobody,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready);
+	s.say("BINF BBBB NIearly");
+	EXO_ASSERT(s.session->getUser("BBBB") == nullptr);
+	EXO_ASSERT(s.login());
+	return 1;
+});

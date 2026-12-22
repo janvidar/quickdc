@@ -1578,6 +1578,8 @@ void ADC::HubSession::onUserInfo(const char* id, QuickDC::User* data, uint64_t o
 		case QuickDC::HubSession::StateNone:
 		case QuickDC::HubSession::StateProtocol:
 		case QuickDC::HubSession::StateData:
+			/* A user made for this INF is owned by nobody until info() takes it. */
+			if (users->getUser(id) != data) delete data;
 			return;
 
 		case QuickDC::HubSession::StateIdentify:
@@ -2043,7 +2045,8 @@ void ADC::HubSession::onHubVersion(char* txt)
 void ADC::HubSession::onStatus(ADC::Command* cmd)
 {
 	char* code = cmd->getArgument(0);
-	char* mesg = cmd->getArgument(1);
+	const char* mesg = cmd->getArgument(1);
+	if (!mesg) mesg = "";
 
 	if (code && strlen(code) == 3)
 	{
@@ -2132,10 +2135,10 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 				if (tth && !ADC::isValidTTH(tth)) tth = 0;
 
 				QERR("The hub refused a bulletin board command: %s ('%s')",
-					code, mesg ? mesg : "no reason given");
+					code, *mesg ? mesg : "no reason given");
 
 				listener->EventBoardRefused(Samurai::Util::Convert::to_int32(&code[1]),
-					mesg ? mesg : "", board ? board : "", tth ? tth : "");
+					mesg, board ? board : "", tth ? tth : "");
 				return;
 			}
 		}
@@ -2151,7 +2154,7 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 			if (!refusal) return;
 			const char* command = cmd->getArgument("FC", 2, 2);
 			listener->EventHubRefused(Samurai::Util::Convert::to_int32(&code[1]),
-				mesg ? mesg : "", command ? command : "");
+				mesg, command ? command : "");
 		};
 
 		switch (status)
@@ -2296,7 +2299,7 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 				if (fromHub && !(job && *job))
 				{
 					QERR("The hub could not connect to the port we published: %s",
-						mesg ? mesg : "no reason given");
+						*mesg ? mesg : "no reason given");
 
 					if (core->reachability)
 					{
@@ -2397,7 +2400,7 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 	}
 	else
 	{
-		QERR("Invalid error code from hub: '%s'. Message=%s", code, mesg);
+		QERR("Invalid error code from hub: '%s'. Message=%s", code ? code : "", mesg);
 	}
 }
 

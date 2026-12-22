@@ -3,6 +3,7 @@
  * See the file "COPYING" for licensing details.
  */
 
+#include <algorithm>
 #include "share/searchrequest.h"
 #include "share/searchresult.h"
 #include "network/adc/adcbbs.h"
@@ -178,6 +179,11 @@ bool ADC::CmdGetPass::invoke(ADC::Command* cmd) {
 	return true;
 }
 
+/* A port that is not one is none at all, rather than what is left of it in sixteen bits. */
+static uint16_t portOf(int value) { return value > 0 && value < 65536 ? static_cast<uint16_t>(value) : 0; }
+
+static uint32_t countOf(int value) { return value > 0 ? static_cast<uint32_t>(value) : 0; }
+
 #define EXTRACT_INT(var, prefix) \
 	if (cmd->haveArgument(prefix, 2)) { \
 		var = 0; \
@@ -254,12 +260,12 @@ bool ADC::CmdInfo::invoke(ADC::Command* cmd) {
 		uint64_t oldSize = u->getSharedBytes();
 		uint64_t shared = 0;
 		tmp = cmd->getArgument("SS", 2);
-		if (tmp) shared = Samurai::Util::Convert::to_int64(tmp);
+		if (tmp) shared = static_cast<uint64_t>(std::max<int64_t>(0, Samurai::Util::Convert::to_int64(tmp)));
 			
-		uint32_t numslots = 0;
+		int numslots = 0;
 		EXTRACT_INT(numslots, "SL");
 
-		uint32_t sharedFiles = 0;
+		int sharedFiles = 0;
 		EXTRACT_INT(sharedFiles, "SF");
 		
 		int hub_cnt_op = 0;
@@ -317,19 +323,19 @@ bool ADC::CmdInfo::invoke(ADC::Command* cmd) {
 		INF_APPLY_STRING("DE", setDescription);
 		INF_APPLY_STRING("EM", setEmail);
 		INF_APPLY_INT("SS", setSharedBytes, shared);
-		INF_APPLY_INT("SF", setSharedFiles, sharedFiles);
+		INF_APPLY_INT("SF", setSharedFiles, countOf(sharedFiles));
 		INF_APPLY_STRING("VE", setUserAgent);
-		INF_APPLY_INT("SL", setNumSlots, numslots);
-		INF_APPLY_INT("HO", setHubsOperator, hub_cnt_op);
-		INF_APPLY_INT("HR", setHubsRegistered, hub_cnt_reg);
-		INF_APPLY_INT("HN", setHubsRegular, hub_cnt_user);
+		INF_APPLY_INT("SL", setNumSlots, countOf(numslots));
+		INF_APPLY_INT("HO", setHubsOperator, countOf(hub_cnt_op));
+		INF_APPLY_INT("HR", setHubsRegistered, countOf(hub_cnt_reg));
+		INF_APPLY_INT("HN", setHubsRegular, countOf(hub_cnt_user));
 
 		INF_APPLY_STRING("SU", setSupports);
 		INF_APPLY_STRING("I4", setAddressIPv4);
 		INF_APPLY_STRING("I6", setAddressIPv6);
 		INF_APPLY_STRING("OA", setOnion);
-		INF_APPLY_INT("U4", setPortIPv4, port_ipv4);
-		INF_APPLY_INT("U6", setPortIPv6, port_ipv6);
+		INF_APPLY_INT("U4", setPortIPv4, portOf(port_ipv4));
+		INF_APPLY_INT("U6", setPortIPv6, portOf(port_ipv6));
 
 		/*
 		 * KEYP: the keyprint the user says their certificate has. Read by hand
@@ -393,15 +399,18 @@ bool ADC::CmdMessage::invoke(ADC::Command* cmd) {
 	 * it arrived here. Every message carries a stamp either way, so what was
 	 * replayed can be lined up against what was written down before.
 	 */
+	const uint64_t now = static_cast<uint64_t>(time(0));
 	uint64_t timestamp = 0;
 
-	if (cmd->haveArgument("TS", 2))
+	/* What one user sends another directly is never replayed, so a time in it is only the sender's word. */
+	if (!cmd->isCommandDirect() && !cmd->isCommandEcho())
 	{
-		const char* when = cmd->getArgument("TS", 2);
+		/* From the second argument on: the text is the first, and may start with "TS" itself. */
+		const char* when = cmd->getArgument("TS", 2, 1);
 		if (when) timestamp = Samurai::Util::Convert::to_uint64(when);
 	}
 
-	if (!timestamp) timestamp = static_cast<uint64_t>(time(0));
+	if (!timestamp || timestamp > now) timestamp = now;
 
 	if (cmd->isCommandBroadcast() || cmd->isCommandFeature()) {
 		
