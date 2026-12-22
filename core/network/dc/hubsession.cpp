@@ -380,9 +380,21 @@ void DC::HubSession::expectPeer(const char* nick)
 void DC::HubSession::onActiveConnect(const char* address, uint16_t port, const char* user)
 {
 	const QuickDC::User* u = (user) ? users->getUser(user) : 0;
+	if (!address || !QuickDC::mayReach(address, QuickDC::scopeOfHub(transport())))
+	{
+		QERR("Not connecting to '%s': not an address for this hub to name", address ? address : "");
+		return;
+	}
+
 	if (listener->EventClientConnect(address, port, u))
 	{
 		QDBG("Connecting to %s:%d...", address, port);
+
+		if (!peerDials().take(address))
+		{
+			QERR("Too many connections asked for to %s and none of them a peer; not dialling it", address);
+			return;
+		}
 
 		/*
 		 * We are dialling out because this peer asked us to, so the connection
@@ -903,6 +915,11 @@ void DC::HubSession::EventError(const Samurai::IO::Net::Socket*, Samurai::IO::Ne
 bool DC::HubSession::isLoggedIn() const
 {
 	return state == Idle;
+}
+
+const Samurai::IO::Net::Socket* DC::HubSession::transport() const
+{
+	return socket.get();
 }
 
 bool DC::HubSession::isSecure() const

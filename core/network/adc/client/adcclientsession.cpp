@@ -215,6 +215,7 @@ void ADC::ClientSession::onINF(const char* cid, const char* remote_token)
 	}
 
 	state = StateNormal;
+	if (hubsession && !dialled.empty()) hubsession->peerDials().reached(dialled);
 
 	/* Remember who this is; a FileSource is keyed on the CID, not the SID. */
 	if (cid) remote_cid = cid;

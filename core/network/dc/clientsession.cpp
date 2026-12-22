@@ -429,6 +429,7 @@ void DC::ClientSession::onKey(const char* key_)
 	}
 
 	handshakeDeadline.reset();
+	if (hubsession && socket->getAddress()) hubsession->peerDials().reached(socket->getAddress()->toString());
 
 	if (weDownload)
 	{

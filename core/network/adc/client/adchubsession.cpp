@@ -826,9 +826,10 @@ void ADC::HubSession::EventSearchReply(QuickDC::Share::SearchReply* reply)
 		: std::nullopt;
 
 	/* Without a UDP socket of our own - Tor mode, or none was free - the answer goes through the hub. */
-	const bool udp4 = *user->getAddressIPv4() && user->getPortIPv4()
+	const QuickDC::AddressScope hubIs = QuickDC::scopeOfHub(socket.get());
+	const bool udp4 = QuickDC::mayReach(user->getAddressIPv4(), hubIs) && user->getPortIPv4()
 		&& getCore().server && getCore().server->listeningUdp(false);
-	const bool udp6 = !udp4 && *user->getAddressIPv6() && user->getPortIPv6()
+	const bool udp6 = !udp4 && QuickDC::mayReach(user->getAddressIPv6(), hubIs) && user->getPortIPv6()
 		&& getCore().server && getCore().server->listeningUdp(true);
 
 	if ((udp4 || udp6) && getCore().server)
@@ -2523,15 +2524,6 @@ void ADC::HubSession::onActiveConnect(const char* from, const char* proto, uint1
 		return;
 	}
 
-	/* Add to securitymanager */
-	QuickDC::Clearance* clearance = new QuickDC::Clearance(
-			QuickDC::Clearance::AuthorizedUser,
-			QuickDC::Clearance::ADC,
-			this,
-			reinterpret_cast<const char*>(user->getClientID()),
-			token);
-	getCore().securityManager->grant(clearance);
-
 	/*
 	 * Use the port from the CTM, and only that.
 	 *
@@ -2607,7 +2599,19 @@ void ADC::HubSession::onActiveConnect(const char* from, const char* proto, uint1
 		QERR("%s; not connecting to '%s'", QuickDC::torUnusable(*getCore().config), user->getNick());
 		return;
 	}
+	if (!peerDials().take(ip))
+	{
+		QERR("Too many connections asked for to %s and none of them a peer; not dialling it", ip.c_str());
+		sendPeerError(from, adc_status_code(ADC_STATUS_SEVERITY_FATAL, ADC_CODE_PROTOCOL_CONNECT_ERROR).c_str(),
+			ADC_STR_CONNECTION_FAILED, token, proto);
+		return;
+	}
+
+	/* Only now that it is dialled: a request refused above lets nobody in. */
+	expectPeer(user, token);
+
 	ADC::ClientSession* connection = new ADC::ClientSession(getCore(), csock, this, token, from, peerSecure, peerKeyprint);
+	connection->setDialled(ip);
 	csock->setEventHandler(connection);
 	csock->connect();
 }
@@ -2751,8 +2755,13 @@ std::string ADC::HubSession::addressToDial(const QuickDC::User* user) const
 	/* Through Tor, a peer's onion address before anything an exit would be needed for. */
 	if (QuickDC::torMode(*getCore().config) && *user->getOnion()) return user->getOnion();
 
-	const std::string v4 = user->getAddressIPv4();
-	const std::string v6 = user->getAddressIPv6();
+	const QuickDC::AddressScope hubIs = QuickDC::scopeOfHub(socket.get());
+	const auto dialable = [hubIs](const char* address)
+	{
+		return QuickDC::mayReach(address, hubIs) ? std::string(address) : std::string();
+	};
+	const std::string v4 = dialable(user->getAddressIPv4());
+	const std::string v6 = dialable(user->getAddressIPv6());
 
 	const bool reach6 = !globalIPv6Of(socket.get()).empty() || QuickDC::hostHasGlobalIPv6();
 	if (!v6.empty() && reach6 && (v4.empty() || user->supports(ADC_EXT_TCP6))) return v6;
@@ -2793,6 +2802,12 @@ bool ADC::HubSession::dialFromHubPort(const QuickDC::User* user, const char* pro
 		return false;
 	}
 
+	if (!QuickDC::mayReach(ip, QuickDC::scopeOfHub(socket.get())) || !peerDials().take(ip))
+	{
+		QERR("Not dialling '%s' at %s: not an address for this hub to name, or named too often", user->getNick(), ip);
+		return false;
+	}
+
 	const std::string_view protocol(proto ? proto : "");
 	const bool peerSecure = adc_is_tls_protocol(protocol);
 
@@ -2816,6 +2831,7 @@ bool ADC::HubSession::dialFromHubPort(const QuickDC::User* user, const char* pro
 
 	ADC::ClientSession* connection = new ADC::ClientSession(getCore(), csock, this, token,
 		user->getID(), peerSecure, peerKeyprint);
+	connection->setDialled(ip);
 	connection->traverse(dial, ip, port, mine);
 	csock->setEventHandler(connection);
 	csock->connect();
@@ -2881,9 +2897,20 @@ void ADC::HubSession::onNatReply(const char* from, const char* proto,
 	const QuickDC::User* user = users->getUser(from);
 	if (!user) return;
 
+	const auto asked = std::find_if(traversals.begin(), traversals.end(),
+		[&](const Traversal& t) { return t.sid == from && token && t.token == token; });
+	if (asked == traversals.end()
+		|| std::chrono::steady_clock::now() - asked->asked > std::chrono::seconds(QUICKDC_TRAVERSAL_SECONDS))
+	{
+		QERR("'%s' answers a traversal we did not ask for; not dialling", user->getNick());
+		return;
+	}
+	const bool named = asked->encrypted;
+	traversals.erase(asked);
+
 	/* The protocol our own DNAT named is the floor, as it is for a CTM answering
 	   an RCM: an answer that drops the encryption we asked for is not an answer. */
-	if (!adc_is_tls_protocol(proto ? proto : "") && mustEncryptPeers())
+	if (!adc_is_tls_protocol(proto ? proto : "") && (named || mustEncryptPeers()))
 	{
 		refuseUnencrypted(from, token, proto,
 			"the peer answered our traversal request in the clear");
@@ -3085,7 +3112,7 @@ void ADC::HubSession::sendPartialStatus(QuickDC::Share::SearchRequest* request)
 
 	const QuickDC::User* user = request->getUser();
 
-	if (user && user->getAddressIPv4() && *user->getAddressIPv4() && user->getPortIPv4()
+	if (user && QuickDC::mayReach(user->getAddressIPv4(), QuickDC::scopeOfHub(socket.get())) && user->getPortIPv4()
 	    && core->server && core->server->listeningUdp(false))
 	{
 		ADC::Command cmd(FOURCC('U','P','S','R'), getCore().identity->getCID());

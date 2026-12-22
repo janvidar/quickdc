@@ -3680,6 +3680,12 @@ EXO_TEST(hubsession_a_traversal_answer_is_not_answered_again,
 	s.hub.drain();
 	s.hub.received.clear();
 
+	s.say("DRCM BBBB AAAA ADC/1.0 job4");
+	std::string line;
+	EXO_ASSERT(s.hub.nextLine(line));
+	EXO_ASSERT(line.compare(0, 5, "DNAT ") == 0);
+	s.hub.received.clear();
+
 	s.say("DRNT BBBB AAAA ADC/1.0 2000 job4");
 
 	pump([] { return false; }, 300);
@@ -5866,6 +5872,7 @@ EXO_TEST(hubsession_traversal_after_our_dnat_waits_for_the_peer,
 	Traversal t(FakeHub::Tls::None);
 	if (!t.ok) EXO_SKIP("could not set up the loopback session");
 
+	t.s.say("DRCM BBBB AAAA ADC/1.0 job9");
 	t.s.say("DRNT BBBB AAAA ADC/1.0 " + t.port() + " job9");
 	EXO_ASSERT(t.other.accepted());
 
@@ -5908,6 +5915,7 @@ EXO_TEST(hubsession_traversal_after_our_dnat_is_the_tls_server,
 	Traversal t(FakeHub::Tls::Client);
 	if (!t.ok) EXO_SKIP("could not set up the loopback session");
 
+	t.s.say("DRCM BBBB AAAA ADCS/0.10 job11");
 	t.s.say("DRNT BBBB AAAA ADCS/0.10 " + t.port() + " job11");
 	EXO_ASSERT(t.other.accepted());
 	EXO_ASSERT(pump([&] { return t.other.tlsUp; }));
@@ -6100,6 +6108,76 @@ EXO_TEST(hubsession_a_user_named_before_we_are_is_nobody,
 	s.say("BINF BBBB NIearly");
 	EXO_ASSERT(s.session->getUser("BBBB") == nullptr);
 	EXO_ASSERT(s.login());
+	return 1;
+});
+
+/* ------------------------------------------------------------------------- */
+/* What a hub may have us dial                                               */
+/* ------------------------------------------------------------------------- */
+
+/* One answer to each request, from whom it was sent to, and as encrypted as it was. */
+EXO_TEST(hubsession_a_traversal_we_did_not_ask_for_is_not_dialled,
+{
+	Certificate certificate;
+	if (!certificate.usable) EXO_SKIP("could not generate a certificate");
+
+	Traversal t(FakeHub::Tls::None);
+	if (!t.ok) EXO_SKIP("could not set up the loopback session");
+
+	const auto dialled = [&] { return pump([&] { return t.other.peer != nullptr; }, 300); };
+	t.s.say("DRNT BBBB AAAA ADC/1.0 " + t.port() + " job20");
+	EXO_ASSERT(!dialled());
+
+	t.s.say("DRCM BBBB AAAA ADCS/0.10 job21");
+	t.s.say("DRNT BBBB AAAA ADC/1.0 " + t.port() + " job21");
+	EXO_ASSERT(!dialled());
+
+	t.s.say("DRCM BBBB AAAA ADC/1.0 job22");
+	t.s.say("DRNT BBBB AAAA ADC/1.0 " + t.port() + " job23");
+	EXO_ASSERT(!dialled());
+	t.s.say("DRNT BBBB AAAA ADC/1.0 " + t.port() + " job22");
+	EXO_ASSERT(dialled());
+	return 1;
+});
+
+/* A name would be looked up, and lead wherever it was made to. */
+EXO_TEST(hubsession_a_peer_address_is_digits_or_nothing,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready && s.login());
+
+	s.say("BINF BBBB NIbob I4localhost I6localhost U4412 U6412");
+	const QuickDC::User* bob = s.session->getUser("BBBB");
+	EXO_ASSERT(bob != nullptr);
+	if (!bob) return 0;
+	EXO_ASSERT(!*bob->getAddressIPv4() && !*bob->getAddressIPv6());
+
+	s.say("BINF BBBB I4198.51.100.9 I62001:db8:1111:2222:3333:4444:5555:6666");
+	EXO_ASSERT(std::string(bob->getAddressIPv4()) == "198.51.100.9");
+	EXO_ASSERT(std::string(bob->getAddressIPv6()) == "2001:db8:1111:2222:3333:4444:5555:6666");
+	return 1;
+});
+
+/* A hub cannot have us call at one address for ever where no peer answers. */
+EXO_TEST(hubsession_a_hub_has_us_dial_one_address_only_so_often,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready && s.login());
+	setRequireEncryption(false);
+	s.say("BINF BBBB NIbob I4127.0.0.1 SUTCP4");
+
+	FakeHub target;
+	if (!target.listen()) EXO_SKIP("could not listen on a loopback port");
+	for (size_t n = 0; n < QuickDC::DialLimit::PER_ADDRESS + 5; n++)
+		s.say("DCTM BBBB AAAA ADC/1.0 " + std::to_string(target.port()) + " job" + std::to_string(100 + n));
+
+	s.hub.drain();
+	size_t refused = 0;
+	for (size_t at = s.hub.received.find("DSTA "); at != std::string::npos; at = s.hub.received.find("DSTA ", at + 1))
+		refused++;
+	EXO_ASSERT_EQ_UINT(refused, 5u);
 	return 1;
 });
 

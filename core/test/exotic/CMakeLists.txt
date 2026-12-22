@@ -71,6 +71,7 @@ set(QUICKDC_EXOTIC_TESTS
     portforward.tcc
     reachability.tcc
     dropcheck.tcc
+    peeraddress.tcc
     networkmode.tcc
     searchtokens.tcc
     sudp.tcc

@@ -1660,3 +1660,18 @@ EXO_TEST(dchubsession_the_tag_in_myinfo_is_whole,
 	EXO_ASSERT(tag.find(",S:") != std::string::npos);
 	return 1;
 });
+
+/* A name in the place of an address would be looked up, and lead wherever it was made to. */
+EXO_TEST(dchubsession_connects_to_an_address_and_not_to_a_name,
+{
+	Session s;
+	if (!s.listened) EXO_SKIP("could not bind a loopback port for the hub");
+	EXO_ASSERT(s.ready);
+	EXO_ASSERT(s.login());
+
+	s.say("$ConnectToMe " + s.nick + " localhost:4111");
+	EXO_ASSERT(s.listener.connectTo.empty());
+	s.say("$ConnectToMe " + s.nick + " 198.51.100.9:4111");
+	EXO_ASSERT_EQ_UINT(s.listener.connectTo.size(), 1u);
+	return 1;
+});

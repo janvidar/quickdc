@@ -41,6 +41,7 @@ set(QUICKDC_SOURCES
     network/dropcheck.cpp
     network/mappingpolicy.cpp
     network/localaddresses.cpp
+    network/peeraddress.cpp
     network/networkwatch.cpp
     network/portforward.cpp
     network/reachability.cpp

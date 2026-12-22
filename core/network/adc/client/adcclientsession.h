@@ -84,6 +84,10 @@ class ClientSession :
 		
 		void setHubSession(QuickDC::HubSession* hubsession) { this->hubsession = hubsession; }
 
+
+		/** What was dialled, which the hub's DialLimit is told if a peer is there. */
+		void setDialled(const std::string& address) { dialled = address; }
+
 		/** The canonical URL of the hub this peer was found on, or 0. */
 		const char* hubUrl() const;
 		void initialize();
@@ -192,6 +196,7 @@ class ClientSession :
 		enum State state;
 		ADC::CommandProxy* proxy;
 		QuickDC::HubSessionRef hubsession;
+		std::string dialled;
 		
 		/*
 		 * Empty where nobody named one. Neither a SID nor a token nor a CID has

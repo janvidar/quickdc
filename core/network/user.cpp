@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string_view>
 #include "user.h"
+#include <samurai/io/net/socketglue.h>
 
 QuickDC::User::User(const char* id, const char* nick, const char* description, const char* email, uint64_t sharedSize)
 {
@@ -179,8 +180,15 @@ bool        QuickDC::User::setMaxSpeedDownload(uint32_t n) COPY_NUM_IF_CHANGED(n
 bool        QuickDC::User::setAutoSlotSpeed(uint32_t n)    COPY_NUM_IF_CHANGED(n, autoSlotSpeed);
 bool        QuickDC::User::setAutoSlotLimit(uint32_t n)    COPY_NUM_IF_CHANGED(n, autoSlotLimit);
 
-bool        QuickDC::User::setAddressIPv4(const char* str) { return copyIfChanged(address_ipv4, str, 15); }
-bool        QuickDC::User::setAddressIPv6(const char* str) { return copyIfChanged(address_ipv6, str, 39); }
+/* Digits only: a name here would be looked up, and dialled wherever it led. */
+static const char* literalOr(int family, const char* str)
+{
+	uint8_t ip[16];
+	return str && inet_pton(family, str, ip) != 1 ? "" : str;
+}
+
+bool        QuickDC::User::setAddressIPv4(const char* str) { return copyIfChanged(address_ipv4, literalOr(AF_INET, str), 15); }
+bool        QuickDC::User::setAddressIPv6(const char* str) { return copyIfChanged(address_ipv6, literalOr(AF_INET6, str), 45); }
 const char* QuickDC::User::getOnion() const            { return onion.c_str(); }
 
 bool QuickDC::User::setOnion(const char* str)

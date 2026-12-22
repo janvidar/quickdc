@@ -12,6 +12,7 @@
 
 #include <memory>
 #include <optional>
+#include "network/peeraddress.h"
 #include <stdint.h>
 #include <string>
 #include <time.h>
@@ -178,6 +179,9 @@ class HubSession {
 
 		/** The socket the hub is spoken to on, or null where there is none to compare. */
 		virtual const Samurai::IO::Net::Socket* transport() const { return nullptr; }
+
+		/** The peers this hub has had us dial. */
+		DialLimit& peerDials() { return dials; }
 
 		/** What TLS on the connection settled on; nothing unless isSecure(). */
 		virtual std::optional<Samurai::IO::Net::TlsFactory::Negotiated> negotiated() const = 0;
@@ -392,6 +396,8 @@ class HubSession {
 	friend class HubManager;
 
 	private:
+		DialLimit dials;
+
 		/* Emptied as this goes, for whoever still holds a HubSessionRef. */
 		std::shared_ptr<HubSession*> self = std::make_shared<HubSession*>(this);
 		friend class HubSessionRef;
