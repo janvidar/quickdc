@@ -1468,10 +1468,33 @@ const char* ADC::HubSession::peerConnectProtocol(const QuickDC::User* user, bool
 }
 
 
+void ADC::HubSession::expectPeer(const QuickDC::User* user, const char* token)
+{
+	getCore().securityManager->grant(new QuickDC::Clearance(
+		QuickDC::Clearance::AuthorizedUser, QuickDC::Clearance::ADC, this,
+		reinterpret_cast<const char*>(user->getClientID()), token, mustEncryptPeers()));
+}
+
+
+void ADC::HubSession::noteUnverifiedPeer(const char* nick)
+{
+	if (!secure || unverifiedPeerNoted) return;
+	unverifiedPeerNoted = true;
+
+	const std::string msg = std::string("The transfer with '") + nick + "' is encrypted, but its "
+		"certificate cannot be checked: this hub's own was accepted on first use, and it is the hub "
+		"that says whose is whose. From the next connection to this hub on they are checked.";
+	listener->EventSystemError(msg.c_str());
+}
+
+
 void ADC::HubSession::sendConnectionRequest(const QuickDC::User* user, const char* token)
 {
 	if (!user) return;
 	if (!token) return;
+
+	if (mustEncryptPeers() && getCore().queue)
+		if (QuickDC::PendingRequest* request = getCore().queue->lookupRequest(token)) request->requireEncryption();
 
 	/*
 	 * The same endpoint the INF advertised, rather than the configured port and a
@@ -1521,14 +1544,7 @@ void ADC::HubSession::sendConnectionRequest(const QuickDC::User* user, const cha
 		cmd->addArgument(token);
 		send(cmd);
 
-		/* Add to securitymanager */
-		QuickDC::Clearance* clearance = new QuickDC::Clearance(
-				QuickDC::Clearance::AuthorizedUser,
-				QuickDC::Clearance::ADC,
-				this,
-				reinterpret_cast<const char*>(user->getClientID()),
-				token);
-		getCore().securityManager->grant(clearance);
+		expectPeer(user, token);
 
 	}
 	else
@@ -1539,14 +1555,7 @@ void ADC::HubSession::sendConnectionRequest(const QuickDC::User* user, const cha
 		cmd->addArgument(protocol);
 		cmd->addArgument(token);
 
-		/* Add to securitymanager */
-		QuickDC::Clearance* clearance = new QuickDC::Clearance(
-				QuickDC::Clearance::AuthorizedUser,
-				QuickDC::Clearance::ADC,
-				this,
-				reinterpret_cast<const char*>(user->getClientID()),
-				token);
-		getCore().securityManager->grant(clearance);
+		expectPeer(user, token);
 		send(cmd);
 	}
 }
@@ -2324,15 +2333,20 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 					break;
 				}
 
-				const bool ours = job && *job && core->queue
-					&& core->queue->lookupRequest(job);
+				/* The token went to one peer, so it is that one's report or nobody's;
+				   and counted by the client ID, as a session ID is new with every login. */
+				const QuickDC::User* user = who ? users->getUser(who) : 0;
+				const char* cid = user ? reinterpret_cast<const char*>(user->getClientID()) : 0;
+				const QuickDC::PendingRequest* request = job && core->queue ? core->queue->lookupRequest(job) : 0;
+				const bool ours = request && cid && *cid && request->getClientID()
+					&& Samurai::Util::iequals(request->getClientID(), cid);
 
-				if (ours && who && *who && core->reachability)
+				if (ours && core->reachability)
 				{
 					/* Both, and for the reason the hub's own failed check is; a
 					   peer reports that it could not get in, never over what. */
-					core->reachability->connectionRefused(who);
-					if (core->reachability6) core->reachability6->connectionRefused(who);
+					core->reachability->connectionRefused(cid);
+					if (core->reachability6) core->reachability6->connectionRefused(cid);
 				}
 				else
 					QDBG("A connect error for a job we did not ask for; ignoring it");
@@ -2499,6 +2513,7 @@ void ADC::HubSession::onActiveConnect(const char* from, const char* proto, uint1
 	if (!user) return;
 
 	const std::string ip = addressToDial(user);
+	if (!token) token = "";
 	QDBG("Requested to connect to '%s' at %s using '%s' on port %d (token=%s)", from, ip.c_str(), proto, port, token);
 
 	if (ip.empty())
@@ -2583,8 +2598,7 @@ void ADC::HubSession::onActiveConnect(const char* from, const char* proto, uint1
 		if (keyprintVerified)
 			peerKeyprint = user->getKeyprint();
 		else
-			QDBG("Not checking the keyprint of '%s': this hub connection is not itself verified",
-				user->getNick());
+			noteUnverifiedPeer(user->getNick());
 	}
 
 	auto csock = Samurai::IO::Net::Socket::create(getCore().loop(), nullptr, ip, port);
@@ -2785,8 +2799,11 @@ bool ADC::HubSession::dialFromHubPort(const QuickDC::User* user, const char* pro
 	/* KEYP is the TLS client's check of the server's certificate; as the
 	   server we are shown none to check. */
 	const char* peerKeyprint = 0;
-	if (peerSecure && user->hasKeyprint() && keyprintVerified && !ADC::peerRole(dial).tlsServer)
-		peerKeyprint = user->getKeyprint();
+	if (peerSecure && user->hasKeyprint() && !ADC::peerRole(dial).tlsServer)
+	{
+		if (keyprintVerified) peerKeyprint = user->getKeyprint();
+		else noteUnverifiedPeer(user->getNick());
+	}
 
 	QDBG("Traversing to '%s' at %s:%d from our own %d", user->getNick(), ip,
 		static_cast<int>(port), static_cast<int>(mine));
@@ -2969,14 +2986,7 @@ void ADC::HubSession::onPassiveConnect(const char* from, const char* proto, cons
 		cmd->addArgument(std::to_string(port).c_str());
 		if (token) cmd->addArgument(token);
 
-		/* Add to securitymanager */
-		QuickDC::Clearance* clearance = new QuickDC::Clearance(
-				QuickDC::Clearance::AuthorizedUser,
-				QuickDC::Clearance::ADC,
-				this,
-				reinterpret_cast<const char*>(user->getClientID()),
-				token);
-		getCore().securityManager->grant(clearance);
+		expectPeer(user, token);
 
 		send(cmd);
 	} else if (canTraverse() && peerCanTraverse(user)) {
@@ -2992,13 +3002,10 @@ void ADC::HubSession::onPassiveConnect(const char* from, const char* proto, cons
 		cmd->addArgument(std::to_string(privateEndpointPort()).c_str());
 		if (token) cmd->addArgument(token);
 
-		QuickDC::Clearance* clearance = new QuickDC::Clearance(
-				QuickDC::Clearance::AuthorizedUser,
-				QuickDC::Clearance::ADC,
-				this,
-				reinterpret_cast<const char*>(user->getClientID()),
-				token);
-		getCore().securityManager->grant(clearance);
+		if (traversals.size() >= 64) traversals.pop_front();
+		traversals.push_back({user->getID(), token ? token : "", peerSecure, std::chrono::steady_clock::now()});
+
+		expectPeer(user, token);
 
 		send(cmd);
 	} else {

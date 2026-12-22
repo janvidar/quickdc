@@ -19,8 +19,9 @@ static bool identifies(const char* str) {
 	return str && *str;
 }
 
-QuickDC::Clearance::Clearance(enum ClearanceType type_, enum ClearanceProtocol protocol_, QuickDC::HubSession* hubsession_, const char* userID_, const char* token_)
-	: userID(userID_ ? userID_ : ""), token(token_ ? token_ : "")
+QuickDC::Clearance::Clearance(enum ClearanceType type_, enum ClearanceProtocol protocol_, QuickDC::HubSession* hubsession_, const char* userID_, const char* token_,
+	bool mustEncrypt_)
+	: userID(userID_ ? userID_ : ""), token(token_ ? token_ : ""), mustEncrypt(mustEncrypt_)
 {
 	type = type_;
 	protocol = protocol_;
@@ -61,7 +62,8 @@ QuickDC::SecurityManager::~SecurityManager() {
 }
 
 
-bool QuickDC::SecurityManager::isAuthorized(enum QuickDC::Clearance::ClearanceProtocol protocol, QuickDC::HubSession* hubsession, Samurai::IO::Net::Socket* socket, const char* cid, const char* token) {
+bool QuickDC::SecurityManager::isAuthorized(enum QuickDC::Clearance::ClearanceProtocol protocol, QuickDC::HubSession* hubsession, Samurai::IO::Net::Socket* socket, const char* cid, const char* token,
+	bool encrypted) {
 	QDBG("Checking authorization for user '%s' (token=%s), hubsession=%p, protocol=%s",
 		cid, token, hubsession, protocol == QuickDC::Clearance::ADC ? "ADC" : protocol == QuickDC::Clearance::NMDC ? "NMDC" : "HTTP");
 
@@ -108,6 +110,7 @@ bool QuickDC::SecurityManager::isAuthorized(enum QuickDC::Clearance::ClearancePr
 		 * would invalidate the iterator this walk is holding.
 		 */
 		if (authorization->hasExpired()) continue;
+		if (authorization->mustEncrypt && !encrypted) continue;
 
 		if (authorization->protocol == protocol && (authorization->hubsession == hubsession || !hubsession)) {
 			if (authorization->type == QuickDC::Clearance::UnknownUser) {

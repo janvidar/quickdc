@@ -50,7 +50,8 @@ class Clearance {
 		enum ClearanceProtocol { ADC, NMDC, HTTP };
 		enum ClearanceAction   { Upload, Download };
 
-		Clearance(enum ClearanceType, enum ClearanceProtocol, QuickDC::HubSession*, const char* userID, const char* token);
+		Clearance(enum ClearanceType, enum ClearanceProtocol, QuickDC::HubSession*, const char* userID, const char* token,
+			bool mustEncrypt = false);
 		virtual ~Clearance();
 
 		Clearance(const Clearance&) = delete;
@@ -70,6 +71,9 @@ class Clearance {
 		 */
 		std::string userID;
 		std::string token;
+
+		/** Lets in nothing that is not encrypted. */
+		bool mustEncrypt;
 		Samurai::TimeStamp timestamp;
 
 		/**
@@ -111,7 +115,8 @@ class SecurityManager
 		bool revoke(enum QuickDC::Clearance::ClearanceProtocol protocol,
 			QuickDC::HubSession* session, const char* cid, const char* token);
 		
-		bool isAuthorized(enum QuickDC::Clearance::ClearanceProtocol protocol, QuickDC::HubSession* session, Samurai::IO::Net::Socket* socket, const char* cid, const char* token);
+		bool isAuthorized(enum QuickDC::Clearance::ClearanceProtocol protocol, QuickDC::HubSession* session, Samurai::IO::Net::Socket* socket, const char* cid, const char* token,
+			bool encrypted = false);
 
 		/**
 		 * Drop every clearance that has outlived QUICKDC_CLEARANCE_LIFETIME_SECONDS.

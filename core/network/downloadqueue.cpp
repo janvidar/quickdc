@@ -433,6 +433,16 @@ const char* QuickDC::PendingRequest::getClientID() const
 	return filelist ? filelist->getClientID() : 0;
 }
 
+bool QuickDC::PendingRequest::admits(const char* cid, bool encrypted) const
+{
+	if (mustEncrypt && !encrypted) return false;
+
+	/* One whose client ID did not verify was asked for by nickname, which a peer does not give. */
+	const char* asked_of = getClientID();
+	if (!asked_of || !ADC::isValidCID(asked_of)) return true;
+	return cid && Samurai::Util::iequals(asked_of, cid);
+}
+
 QuickDC::HubsTried* QuickDC::PendingRequest::getHubsTried() const
 {
 	if (source) return &source->getHubsTried();

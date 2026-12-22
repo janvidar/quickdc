@@ -6102,3 +6102,61 @@ EXO_TEST(hubsession_a_user_named_before_we_are_is_nobody,
 	EXO_ASSERT(s.login());
 	return 1;
 });
+
+/* The refusal is of the token, so it is the peer the token went to that can give it. */
+EXO_TEST(hubsession_a_refused_connection_counts_from_whom_it_was_asked,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready && s.login());
+
+	const std::string bob(39, 'B');
+	const std::string eve(39, 'C');
+	s.say("BINF BBBB NIbob ID" + bob);
+	s.say("BINF CCCC NIeve ID" + eve);
+
+	QuickDC::FilelistRequest* list = core->queue->requestFilelist("adc://127.0.0.1:1511", bob.c_str());
+	EXO_ASSERT(list != nullptr);
+	const std::string token = core->queue->createRequest(list);
+
+	core->reachability->forget();
+	const size_t before = core->reachability->reporters();
+	s.say("DSTA CCCC AAAA 142 Refused TO" + token + " PRADC/1.0");
+	const size_t others = core->reachability->reporters();
+	s.say("DSTA BBBB AAAA 142 Refused TO" + token + " PRADC/1.0");
+	const size_t theirs = core->reachability->reporters();
+	core->reachability->forget();
+	core->queue->removeFilelistRequest(list);
+
+	EXO_ASSERT_EQ_UINT(others, before);
+	EXO_ASSERT_EQ_UINT(theirs, before + 1);
+	return 1;
+});
+
+/* Whose certificate is whose is the hub's word, and a hub taken on trust is said to be one, once. */
+EXO_TEST(hubsession_a_peer_vouched_for_by_an_unverified_hub_is_told_of_once,
+{
+	class Probe : public ADC::HubSession
+	{
+		public:
+			Probe(QuickDC::Hub* ui, QuickDC::HubListener* l, Samurai::IO::Net::URL* url, bool secure)
+				: ADC::HubSession(ui, l, url, secure) { }
+			using ADC::HubSession::noteUnverifiedPeer;
+	};
+
+	Samurai::IO::Net::URL url("adcs://127.0.0.1:1511");
+	Listener listener;
+	QuickDC::Hub ui(*core, &listener, &url);
+
+	/* On a hub that is not encrypted there is nothing to have been checked. */
+	Probe plain(&ui, &listener, &url, false);
+	plain.noteUnverifiedPeer("bob");
+	EXO_ASSERT(listener.errors.empty());
+
+	Probe encrypted(&ui, &listener, &url, true);
+	encrypted.noteUnverifiedPeer("bob");
+	encrypted.noteUnverifiedPeer("bob");
+	EXO_ASSERT_EQ_UINT(listener.errors.size(), 1u);
+	EXO_ASSERT(!listener.errors.empty() && listener.errors[0].find("bob") != std::string::npos);
+	return 1;
+});

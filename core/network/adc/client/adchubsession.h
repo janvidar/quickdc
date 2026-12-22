@@ -18,6 +18,8 @@
 #include "api/hub.h"
 
 #include <samurai/timer.h>
+#include <chrono>
+#include <deque>
 #include <optional>
 #include <set>
 #include <string>
@@ -334,6 +336,12 @@ class HubSession :
 		 */
 		uint16_t privateEndpointPort() const;
 
+		/** Let the peer in for this one connection, encrypted where that is required. */
+		void expectPeer(const QuickDC::User* user, const char* token);
+
+		/** Say once that who holds which certificate rests on a hub that is itself taken on trust. */
+		void noteUnverifiedPeer(const char* nick);
+
 		/** The isolation key of a connection to 'user' in Tor mode; see network/tor.h. */
 		std::string peerStream(const QuickDC::User* user) const;
 
@@ -551,6 +559,18 @@ class HubSession :
 		 * have had those fields rewritten en route.
 		 */
 		bool keyprintVerified;
+
+		bool unverifiedPeerNoted = false;
+
+		/** The DNATs we sent and are waiting for the DRNT to; an answer to none is not dialled for. */
+		struct Traversal
+		{
+			std::string sid;
+			std::string token;
+			bool encrypted;
+			std::chrono::steady_clock::time_point asked;
+		};
+		std::deque<Traversal> traversals;
 
 	public:
 		QuickDC::UserManager* users;

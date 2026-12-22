@@ -509,6 +509,12 @@ class PendingRequest {
 		inline const std::string& getHubUrl() const { return hub; }
 		void setHubUrl(const char* url) { hub = url ? url : ""; }
 
+		/** Take it from an encrypted connection only. */
+		void requireEncryption() { mustEncrypt = true; }
+
+		/** Whether this is to be had from the peer that turned up as 'cid'. */
+		bool admits(const char* cid, bool encrypted) const;
+
 		/** Who was asked, and where in vain; of whichever kind this is. */
 		const char* getClientID() const;
 		HubsTried* getHubsTried() const;
@@ -541,6 +547,7 @@ class PendingRequest {
 		Samurai::TimeStamp added;
 		std::string hub;
 		bool arrived = false;
+		bool mustEncrypt = false;
 		std::chrono::steady_clock::time_point asked;
 		bool reserved;
 		uint64_t offset;

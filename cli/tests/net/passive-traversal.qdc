@@ -58,5 +58,5 @@ preset application Network Port 4111
 @a wait TransferStarted transfer.upload=true transfer.secure=${SECURE} timeout=30s
 @b wait DownloadCompleted size=3145728 timeout=60s
 @b expect-file downloads/a.bin same-as ../a/share/a.bin
-@a expect-no HubSystemError hub=hub message!="Accepting and remembering this hub's certificate on first use"
-@b expect-no HubSystemError hub=hub message!="Accepting and remembering this hub's certificate on first use"
+@a expect-no HubSystemError hub=hub message!="Accepting and remembering this hub's certificate on first use" message!="The transfer with 'bob' is encrypted, but its certificate cannot be checked: this hub's own was accepted on first use, and it is the hub that says whose is whose. From the next connection to this hub on they are checked."
+@b expect-no HubSystemError hub=hub message!="Accepting and remembering this hub's certificate on first use" message!="The transfer with 'alice' is encrypted, but its certificate cannot be checked: this hub's own was accepted on first use, and it is the hub that says whose is whose. From the next connection to this hub on they are checked."

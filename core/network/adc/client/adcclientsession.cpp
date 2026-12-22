@@ -227,10 +227,13 @@ void ADC::ClientSession::onINF(const char* cid, const char* remote_token)
 	 */
 	const char* job = (!token.empty()) ? token.c_str() : remote_token;
 
+	/* The socket's own word: where encryption is required, what was agreed through the hub is no proof of it. */
+	const bool encrypted = socket && socket->isSecure();
+
 	if (job) {
 		/* No socket in Tor mode, where the loopback is where everyone through Tor comes from. */
 		const bool tor = getCore().config && QuickDC::torMode(*getCore().config);
-		upload_approved = security->isAuthorized(QuickDC::Clearance::ADC, hubsession, tor ? nullptr : socket.get(), cid, job);
+		upload_approved = security->isAuthorized(QuickDC::Clearance::ADC, hubsession, tor ? nullptr : socket.get(), cid, job, encrypted);
 		QDBG("Authorized for upload: %s", upload_approved ? "yes" : "no");
 	} else {
 		QDBG("Neither side named a token; nothing to do on this connection");
@@ -251,7 +254,13 @@ void ADC::ClientSession::onINF(const char* cid, const char* remote_token)
 	/* The token is also what ties this connection to a queued download. */
 	QuickDC::QueueManager* queue = getCore().queue;
 
-	if (queue && job && queue->lookupRequest(job))
+	const QuickDC::PendingRequest* wanted = queue && job ? queue->lookupRequest(job) : 0;
+	if (wanted && !wanted->admits(cid, encrypted))
+	{
+		QERR("The connection for a queued download is %s", encrypted ? "from somebody else" : "from somebody else, or not encrypted");
+		upload_approved = false;
+	}
+	else if (wanted)
 	{
 		if (token.empty()) token = job;
 		download_approved = true;

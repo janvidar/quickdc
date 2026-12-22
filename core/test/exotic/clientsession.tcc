@@ -1115,3 +1115,66 @@ EXO_TEST(clientsession_a_list_or_leaves_too_long_to_be_one_are_refused,
 	EXO_ASSERT(refused);
 	return 1;
 });
+
+/* The token says what is wanted, and the client ID from whom. */
+EXO_TEST(clientsession_a_download_is_had_from_whom_it_was_asked,
+{
+	QuickDC::QueueManager* queue = core->queue;
+	QuickDC::FilelistRequest* list = queue->requestFilelist("adc://127.0.0.1:1511", PEER_CID);
+	EXO_ASSERT(list != 0);
+	const std::string token = queue->createRequest(list);
+
+	bool asked = false, refused = false;
+	{
+		Session s(token.c_str());
+		if (!s.ready) EXO_SKIP(CANNOT_CONNECT);
+		if (s.handshake())
+		{
+			s.say("CINF ID" + std::string(39, 'Z'));
+			refused = pump([&] { return s.peer.hungUp; });
+			asked = s.peer.received.find("CGET ") != std::string::npos;
+		}
+	}
+	queue->removeFilelistRequest(list);
+	EXO_ASSERT(refused);
+	EXO_ASSERT(!asked);
+	return 1;
+});
+
+/* Asked for encrypted, it is not had over a connection that is not, whatever was agreed on the hub. */
+EXO_TEST(clientsession_a_download_to_be_encrypted_is_refused_in_the_clear,
+{
+	QuickDC::QueueManager* queue = core->queue;
+	QuickDC::FilelistRequest* list = queue->requestFilelist("adc://127.0.0.1:1511", PEER_CID);
+	EXO_ASSERT(list != 0);
+	const std::string token = queue->createRequest(list);
+	QuickDC::PendingRequest* pending = queue->lookupRequest(token.c_str());
+	EXO_ASSERT(pending != 0);
+	if (pending) pending->requireEncryption();
+
+	bool asked = false, refused = false;
+	{
+		Session s(token.c_str());
+		if (!s.ready) EXO_SKIP(CANNOT_CONNECT);
+		if (s.handshake())
+		{
+			s.say("CINF ID" PEER_CID);
+			refused = pump([&] { return s.peer.hungUp; });
+			asked = s.peer.received.find("CGET ") != std::string::npos;
+		}
+	}
+	queue->removeFilelistRequest(list);
+	EXO_ASSERT(refused);
+	EXO_ASSERT(!asked);
+	return 1;
+});
+
+EXO_TEST(clientsession_a_clearance_that_wants_encryption_is_for_an_encrypted_socket,
+{
+	QuickDC::SecurityManager security;
+	security.grant(new QuickDC::Clearance(QuickDC::Clearance::AuthorizedUser, QuickDC::Clearance::ADC,
+		nullptr, PEER_CID, "job", true));
+	EXO_ASSERT(!security.isAuthorized(QuickDC::Clearance::ADC, nullptr, nullptr, PEER_CID, "job", false));
+	EXO_ASSERT(security.isAuthorized(QuickDC::Clearance::ADC, nullptr, nullptr, PEER_CID, "job", true));
+	return 1;
+});
