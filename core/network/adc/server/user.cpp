@@ -546,7 +546,14 @@ size_t ADC::LocalHub::User::getSendQueueSize() {
 bool ADC::LocalHub::User::send(ADC::Command* cmd, bool more) {
 	const bool queued = proxy->send(cmd);
 	if (!more)
+	{
+		/* A write that fails reports it before it returns, and that retires this user:
+		   later, then, and not under whoever is sending. */
+		const bool held = locked;
+		locked = true;
 		proxy->write();
+		locked = held;
+	}
 	resetTimer();
 	return queued;
 }

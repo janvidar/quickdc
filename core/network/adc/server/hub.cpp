@@ -807,6 +807,8 @@ void ADC::LocalHub::Hub::disconnect(ADC::LocalHub::User* target, const std::stri
 	};
 
 	send(quit(true), target);
+	if (target->quitting) return;
+
 	kick(target);
 	if (visible) send(quit(false));
 }
@@ -1974,6 +1976,10 @@ void ADC::LocalHub::Hub::expire(ADC::LocalHub::User* user, const char* code, con
 	sta->addArgument(code);
 	sta->addArgument(reason);
 	send(sta, user);
+
+	/* It was gone already, and the quit waiting for it tells the others. */
+	if (user->quitting) return;
+
 	kick(user);
 
 	if (must_send_quit) {
