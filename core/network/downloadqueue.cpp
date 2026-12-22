@@ -10,6 +10,7 @@
 #include "network/leafhashes.h"
 #include "network/hubmanager.h"
 #include "api/core.h"
+#include "api/filename.h"
 #include "api/hub.h"
 #include "config/preferences.h"
 #include "hash/hashmanager.h"
@@ -19,6 +20,7 @@
 #include "share/searchrequest.h"
 #include "config/settings.h"
 
+#include <samurai/crypto/digest/tiger.h>
 #include <samurai/stdc.h>
 #include <samurai/util/base32.h>
 #include <samurai/util/random.h>
@@ -345,7 +347,15 @@ QuickDC::FilelistRequest::FilelistRequest(const char* hub_, const char* cid_, co
 		return;
 	}
 
-	filename = std::string(dir_ ? dir_ : QUICKDC_LIST_DIR) + '/' + cid + ".xml";
+	/* Per hub: anybody may take somebody else's nickname, or their CID, on a hub of their own. */
+	const std::string who = hub + '\n' + cid;
+	Samurai::Crypto::Digest::Tiger tiger;
+	tiger.update(who.data(), who.size());
+	char digest[64] = {0,};
+	if (!tiger.digest().getFormattedString(Samurai::Crypto::Digest::HashValue::Format::Base32, digest, sizeof(digest)))
+		return;
+
+	filename = std::string(dir_ ? dir_ : QUICKDC_LIST_DIR) + '/' + safeFileName(cid) + '-' + digest + ".xml";
 	tempname = filename + QUICKDC_PART_SUFFIX;
 }
 
@@ -2414,7 +2424,7 @@ bool QuickDC::QueueManager::save()
 	bool ret = false;
 	Samurai::IO::File out(pathNew);
 
-	if (out.open(Samurai::IO::File::Mode::Write | Samurai::IO::File::Mode::Truncate))
+	if (out.open(Samurai::IO::File::Mode::Write | Samurai::IO::File::Mode::Truncate | Samurai::IO::File::Mode::Private))
 	{
 		size_t length = xmlout->size();
 		char* data = new char[length];

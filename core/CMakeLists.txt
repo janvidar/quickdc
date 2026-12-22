@@ -96,6 +96,7 @@ set(QUICKDC_SOURCES
     debug/dbg.cpp
     api/core.cpp
     api/hub.cpp
+    api/filename.cpp
     api/huburl.cpp
     api/inbox.cpp
     api/networkmode.cpp

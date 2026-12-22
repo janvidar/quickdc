@@ -412,7 +412,7 @@ class FilelistRequest {
 		inline void setActive(bool active_) { active = active_; }
 
 		/**
-		 * Where the fetched list is written; ~/.quickdc/lists/{cid}.xml
+		 * Where the fetched list is written; ~/.quickdc/lists/{cid}-{digest of hub and cid}.xml
 		 * The ".bz2" suffix is appended by the caller if the list arrives
 		 * compressed. 0 if the identifier was refused; see isValid().
 		 */

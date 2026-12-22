@@ -704,7 +704,7 @@ EXO_TEST(sources_a_list_mined_against_an_empty_queue_adds_nothing,
 	return 1;
 });
 
-/* An ADC CID and an ordinary nickname both still name a file in there. */
+/* An ADC CID and an ordinary nickname both name a file in there, and on another hub another one. */
 EXO_TEST(sources_a_cid_and_a_nickname_both_name_a_file_in_the,
 {
 	const std::string dir = scratch("lists");
@@ -712,15 +712,18 @@ EXO_TEST(sources_a_cid_and_a_nickname_both_name_a_file_in_the,
 
 		QuickDC::FilelistRequest byCid(HUB, CID, dir.c_str());
 		EXO_ASSERT(byCid.isValid());
-		EXO_ASSERT(byCid.getLocalFilename()
-			&& byCid.getLocalFilename() == prefix + CID + ".xml");
-		EXO_ASSERT(byCid.getTempFilename()
-			&& byCid.getTempFilename() == prefix + CID + ".xml" QUICKDC_PART_SUFFIX);
+		const std::string named = byCid.getLocalFilename() ? byCid.getLocalFilename() : "";
+		EXO_ASSERT(named.rfind(prefix + CID + "-", 0) == 0 && named.find('/', prefix.size()) == std::string::npos);
+		EXO_ASSERT(byCid.getTempFilename() && byCid.getTempFilename() == named + QUICKDC_PART_SUFFIX);
+		EXO_ASSERT(QuickDC::FilelistRequest(HUB, CID, dir.c_str()).getLocalFilename() == named);
 
 		QuickDC::FilelistRequest byNick("dchub://hub.example:411", "[NL]alice", dir.c_str());
 		EXO_ASSERT(byNick.isValid());
-		EXO_ASSERT(byNick.getLocalFilename()
-			&& byNick.getLocalFilename() == prefix + "[NL]alice.xml");
+		const std::string alice = byNick.getLocalFilename() ? byNick.getLocalFilename() : "";
+		EXO_ASSERT(alice.rfind(prefix + "[NL]alice-", 0) == 0);
+
+		QuickDC::FilelistRequest elsewhere("dchub://other.example:411", "[NL]alice", dir.c_str());
+		EXO_ASSERT(elsewhere.getLocalFilename() && elsewhere.getLocalFilename() != alice);
 	
 	return 1;
 });

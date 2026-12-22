@@ -24,7 +24,7 @@ struct ChatAttachment {
 	std::string name;
 	/** From 'xl'; 0 where the sender left it out. */
 	uint64_t size = 0;
-	/** Written as a picture to show, '![...](...)', rather than a file to offer. */
+	/** Written as a picture to show, '![...](...)', and named as one, rather than a file to offer. */
 	bool inlineMedia = false;
 };
 

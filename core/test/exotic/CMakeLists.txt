@@ -86,6 +86,7 @@ set(QUICKDC_EXOTIC_TESTS
     sharefolders.tcc
     userlists.tcc
     chatmedia.tcc
+    filename.tcc
     zupload.tcc
     settingskeeper.tcc
     install.tcc

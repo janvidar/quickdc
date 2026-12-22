@@ -51,7 +51,7 @@ EXO_TEST(chatmedia_a_magnet_names_a_file_by_its_hash,
 
 EXO_TEST(chatmedia_a_magnet_name_is_never_a_path,
 {
-	EXO_ASSERT(QuickDC::readMagnet(magnet(ROOT, "..%2F..%2F.bashrc", 1)).name == ".bashrc");
+	EXO_ASSERT(QuickDC::readMagnet(magnet(ROOT, "..%2F..%2F.bashrc", 1)).name == "bashrc");
 	EXO_ASSERT(QuickDC::readMagnet(magnet(ROOT, "a%5Cb.png", 1)).name == "b.png");
 	EXO_ASSERT(QuickDC::readMagnet(magnet(ROOT, "..", 1)).name == ROOT);
 	return 1;
@@ -128,6 +128,28 @@ EXO_TEST(chatmedia_the_forms_a_link_can_take,
 	EXO_ASSERT(QuickDC::attachmentsIn("![pic\n\nmore](" + uri + ")").empty());
 	EXO_ASSERT(QuickDC::attachmentsIn("![pic](https://example.org/pic.png)").empty());
 	EXO_ASSERT(QuickDC::attachmentsIn("![pic](" + uri).empty());
+	return 1;
+});
+
+/* What is fetched before anybody asks is a picture by name as well as by how it was written. */
+EXO_TEST(chatmedia_only_a_picture_is_shown,
+{
+	for (const char* name : {"x.desktop", ".bashrc", "setup.exe", "drawing.svg", "photo.jpg.exe", "photo.jpg%3Aevil.exe", "a.exe%00.pif"})
+	{
+		const auto found = QuickDC::attachmentsIn("![pic](" + magnet(ROOT, name, 10) + ")");
+		EXO_ASSERT(found.size() == 1 && !found[0].inlineMedia);
+	}
+	return 1;
+});
+
+/* Each level of nesting is a call, and the message is anybody's. */
+EXO_TEST(chatmedia_nesting_is_followed_only_so_far,
+{
+	const std::string uri = magnet(ROOT, "pic.png", 10);
+	std::string text = "x";
+	for (int n = 0; n < 300; ++n) text = "[" + text + "](" + uri + ")";
+	const size_t found = QuickDC::attachmentsIn(text).size();
+	EXO_ASSERT(found >= 2 && found < 20);
 	return 1;
 });
 

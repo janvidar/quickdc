@@ -5,6 +5,7 @@
 
 #include "chat/chatmedia.h"
 
+#include "api/filename.h"
 #include "api/huburl.h"
 #include "config/preferences.h"
 #include "config/settings.h"
@@ -22,6 +23,9 @@ namespace {
 constexpr size_t TTH_LENGTH = 39;
 constexpr std::string_view TIGER = "urn:tree:tiger:";
 constexpr std::string_view PASTED = "pasted-";
+
+/* A picture in a link is two deep. Anybody may send this, and each level is a call. */
+constexpr int MAX_LINK_NESTING = 8;
 
 int hexValue(char c)
 {
@@ -185,7 +189,7 @@ bool destination(std::string_view text, size_t& at, std::string& dest)
 	return true;
 }
 
-void scanInline(std::string_view text, std::vector<QuickDC::ChatAttachment>& found)
+void scanInline(std::string_view text, std::vector<QuickDC::ChatAttachment>& found, int depth = 0)
 {
 	size_t at = 0;
 	while (at < text.size())
@@ -243,12 +247,12 @@ void scanInline(std::string_view text, std::vector<QuickDC::ChatAttachment>& fou
 		}
 
 		std::vector<QuickDC::ChatAttachment> inner;
-		scanInline(text.substr(open + 1, close - open - 1), inner);
+		if (depth < MAX_LINK_NESTING) scanInline(text.substr(open + 1, close - open - 1), inner, depth + 1);
 
 		QuickDC::ChatAttachment file = QuickDC::readMagnet(dest);
 		if (!file.tth.empty())
 		{
-			file.inlineMedia = image;
+			file.inlineMedia = image && QuickDC::isPictureName(file.name);
 			found.push_back(std::move(file));
 		}
 		for (QuickDC::ChatAttachment& one : inner) found.push_back(std::move(one));
@@ -320,10 +324,7 @@ QuickDC::ChatAttachment QuickDC::readMagnet(std::string_view uri)
 		}
 		else if (Samurai::Util::iequals(key, "dn"))
 		{
-			const size_t slash = value.find_last_of("/\\");
-			file.name = std::string(trimmed(slash == std::string::npos ? std::string_view(value)
-			                                                           : std::string_view(value).substr(slash + 1)));
-			if (file.name == "." || file.name == "..") file.name.clear();
+			file.name = safeFileName(value);
 		}
 		else if (Samurai::Util::iequals(key, "xl"))
 		{
