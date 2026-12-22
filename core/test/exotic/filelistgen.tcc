@@ -141,6 +141,7 @@ class Fixture
 		std::string cfg;
 		std::string ses;
 		std::string hashcache;
+		std::string unhashed; /* the list from before anything had been hashed */
 		std::vector<std::string> madeFiles;
 		std::vector<std::string> madeDirs;
 		std::unique_ptr<QuickDC::Core> core;
@@ -246,12 +247,13 @@ class Fixture
 			core->shares = shares;
 
 			shares->initialize();
+			shares->createFileLists(true);
+			unhashed = plain();
 
 			/*
 			 * Scanning only queues the hashing; a file has no TTH until the
 			 * worker has been round to it, and the main loop is what announces
-			 * that. A list generated before then carries empty TTHs, which
-			 * every decoder refuses - including ours.
+			 * that. A list generated before then leaves it out.
 			 */
 			const auto deadline = std::chrono::steady_clock::now()
 				+ std::chrono::seconds(120);
@@ -338,6 +340,42 @@ EXO_TEST(filelistgen_a_name_containing_xml_is_escaped_and_read_back,
 		if (XML_NAME.find('<') != std::string::npos) EXO_ASSERT(xml.find("&lt;") != std::string::npos);
 		EXO_ASSERT(decode(xml).find("(" + XML_NAME + ")") != std::string::npos);
 	
+	return 1;
+});
+
+/* A file may be called anything where the file system lets it, and one name must not make the list unreadable. */
+#ifdef __linux__
+EXO_TEST(filelistgen_a_name_xml_cannot_hold_is_written_as_one_it_can,
+{
+	Fixture f("unreadable");
+	f.file("bell\x07.txt");
+	f.file("latin\xe6.txt");
+	f.file("cut\xe2\x82");
+	f.file("overlong\xc0\xaf.txt");
+	f.file("surrogate\xed\xa0\x80.txt");
+	f.file("gr\xc3\xb8nn \xf0\x9f\x8e\xb5.txt");
+	f.generate();
+
+	const std::string xml = f.plain();
+	EXO_ASSERT(xml.compare(0, 19, "<?xml version=\"1.0\"") == 0);
+	const std::string decoded = decode(xml);
+	for (const char* name : {"(bell_.txt)", "(latin_.txt)", "(cut__)", "(overlong__.txt)", "(surrogate___.txt)",
+	                         "(gr\xc3\xb8nn \xf0\x9f\x8e\xb5.txt)"})
+		EXO_ASSERT(decoded.find(name) != std::string::npos);
+	return 1;
+});
+#endif
+
+/* A file nobody has hashed yet cannot be asked for, and is left out until it has been. */
+EXO_TEST(filelistgen_a_file_without_a_hash_is_not_listed,
+{
+	Fixture f("unhashed");
+	f.file("alpha.bin");
+	f.generate();
+	EXO_ASSERT(f.plain().find("alpha.bin") != std::string::npos);
+
+	EXO_ASSERT(f.unhashed.find("</FileListing>") != std::string::npos);
+	EXO_ASSERT(f.unhashed.find("alpha.bin") == std::string::npos && f.unhashed.find("TTH=") == std::string::npos);
 	return 1;
 });
 

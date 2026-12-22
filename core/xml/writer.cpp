@@ -103,6 +103,46 @@ static void appendUTF8(std::string& out, uint32_t cp)
 }
 
 /*
+ * 'name' as a document may hold it: a file may be called anything, and one byte
+ * that is not UTF-8, or not a character of XML 1.0, makes the whole of it unreadable.
+ */
+std::string readable(const std::string& name)
+{
+	std::string out;
+	out.reserve(name.size());
+
+	for (size_t at = 0; at < name.size(); )
+	{
+		const unsigned char lead = static_cast<unsigned char>(name[at]);
+		const size_t length = lead < 0x80 ? 1 : lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : 2;
+		uint32_t cp = length == 1 ? lead : lead & (0xffu >> (length + 1));
+
+		bool ok = lead < 0x80 || (lead >= 0xc2 && lead <= 0xf4);
+		for (size_t n = 1; ok && n < length; n++)
+		{
+			const unsigned char c = at + n < name.size() ? static_cast<unsigned char>(name[at + n]) : 0;
+			ok = (c & 0xc0) == 0x80;
+			cp = (cp << 6) | (c & 0x3f);
+		}
+
+		/* One written longer than it need be is refused as well. */
+		static const uint32_t least[] = {0, 0, 0x80, 0x800, 0x10000};
+		if (ok && cp >= least[length] && isCharacter(cp))
+		{
+			out.append(name, at, length);
+			at += length;
+		}
+		else
+		{
+			out += '_';
+			at++;
+		}
+	}
+
+	return out;
+}
+
+/*
  * Decodes "&#65;" and "&#x41;" as well as the five named entities, in a single
  * left to right pass so that what a reference expands to is never scanned
  * again: "&amp;lt;" is the text "&lt;", not '<'. Anything that is not a

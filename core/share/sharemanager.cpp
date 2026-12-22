@@ -502,17 +502,14 @@ void QuickDC::Share::Manager::createFileLists(bool incomplete) {
 #define XML_INDENT "\x9"
 
 namespace XML {
-	extern void escape(Samurai::IO::Buffer* buffer, const char* str);
+	extern void escape(Samurai::IO::Buffer* buffer, const std::string& str);
+	extern std::string readable(const std::string& name);
 }
 
-/**
- * FIXME: Should replace any unsafe XML characters
- *        and convert to utf-8.
- */
 void QuickDC::Share::Manager::createFileList(Samurai::IO::Buffer* xmlout, QuickDC::Share::Dir* dir, bool incomplete) {
 	if (!dir)
 	{
-		xmlout->append("<?xml version=\"1.1\" encoding=\"utf-8\" standalone=\"yes\"?>" XML_NEWLINE);
+		xmlout->append("<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>" XML_NEWLINE);
 		xmlout->append("<FileListing Version=\"1\" CID=\"");
 		xmlout->append(QuickDC::Settings::read(*config, QuickDC::Settings::ClientId).c_str());
 		xmlout->append("\" Generator=\"" PRODUCT "/" VERSION " (" SYSTEM "/" CPU ")\" Base=\"/\">" XML_NEWLINE);
@@ -521,7 +518,7 @@ void QuickDC::Share::Manager::createFileList(Samurai::IO::Buffer* xmlout, QuickD
 			QuickDC::Share::Dir* dir = dirs[i];
 			
 			xmlout->append(XML_INDENT "<Directory Name=\"");
-			XML::escape(xmlout, dir->getBaseName().c_str());
+			XML::escape(xmlout, XML::readable(dir->getBaseName()));
 			xmlout->append("\"");
 			if (incomplete) xmlout->append(" Incomplete=\"1\"");
 			xmlout->append(">" XML_NEWLINE);
@@ -535,15 +532,18 @@ void QuickDC::Share::Manager::createFileList(Samurai::IO::Buffer* xmlout, QuickD
 		// Add files to lists
 		for (size_t i = 0; i < dir->files.size(); i++) {
 			QuickDC::Share::File* file = dir->files[i];
-			
+
+			/* What is not hashed yet cannot be asked for, and a list must not name it. */
+			if (!file->getTTH() || !*file->getTTH()) continue;
+
 			for (int tab = 0; tab < file->getLevel()+1; tab++) xmlout->append(XML_INDENT);
 
 			xmlout->append("<File Name=\"");
-			XML::escape(xmlout, file->getBaseFileName().c_str());
+			XML::escape(xmlout, XML::readable(file->getBaseFileName()));
 			xmlout->append("\" Size=\"");
 			xmlout->append(file->getSize());
 			xmlout->append("\" TTH=\"");
-			if (file->getTTH())	xmlout->append(file->getTTH());
+			xmlout->append(file->getTTH());
 			xmlout->append("\" />" XML_NEWLINE);
 		}
 		
@@ -554,7 +554,7 @@ void QuickDC::Share::Manager::createFileList(Samurai::IO::Buffer* xmlout, QuickD
 			for (int tab = 0; tab < mdir->getLevel()+1; tab++) xmlout->append(XML_INDENT);
 
 			xmlout->append("<Directory Name=\"");
-			XML::escape(xmlout, mdir->getBaseName().c_str());
+			XML::escape(xmlout, XML::readable(mdir->getBaseName()));
 			xmlout->append("\"");
 			if (incomplete) xmlout->append(" Incomplete=\"1\"");
 			xmlout->append(">" XML_NEWLINE);
