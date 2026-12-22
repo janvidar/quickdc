@@ -552,6 +552,7 @@ bool ADC::CmdResult::invoke(ADC::Command* cmd) {
 	 * stores a mutable one.
 	 */
 	result->setUser(const_cast<QuickDC::User*>(session->getUser(source)));
+	result->setAnswer(answered.has_value());
 
 	/* Takes ownership of 'result'. */
 	session->onSearchResult(result);

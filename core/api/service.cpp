@@ -1167,7 +1167,7 @@ void QuickDC::Api::Service::run(const Commands::EnqueueFromSearch& command)
 	if (!core.queue || command.hubUrl.empty() || command.sourceId.empty()) return;
 
 	QueueFile* file = core.queue->enqueue(command.filename.c_str(),
-		command.tth.empty() ? nullptr : command.tth.c_str(), command.size);
+		command.tth.empty() ? nullptr : command.tth.c_str(), command.size, true);
 	if (!file)
 	{
 		publish(Events::DownloadRefused{command.filename});

@@ -48,7 +48,7 @@ namespace ADC {
 			static void onSearchResult(QuickDC::Core& core, ADC::Command* cmd);
 
 			/** UPSR: what a peer holds of a file we are downloading. */
-			static void onPartialStatus(QuickDC::Core& core, ADC::Command* cmd);
+			static void onPartialStatus(QuickDC::Core& core, Samurai::IO::Net::DatagramPacket* packet, ADC::Command* cmd);
 	};
 }
 

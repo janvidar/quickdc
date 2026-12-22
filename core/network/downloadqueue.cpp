@@ -152,6 +152,24 @@ void QuickDC::QueueFile::setSize(uint64_t size_)
 	chunks.setSize(size_);
 }
 
+void QuickDC::QueueFile::learnSize(uint64_t size_)
+{
+	if (size || !size_) return;
+	setSize(size_);
+	size_learnt = true;
+}
+
+void QuickDC::QueueFile::doubtSize()
+{
+	if (!size_learnt || getDoneBytes() || countActiveSources() > 1) return;
+
+	QDBG("Letting go of the size a search answer gave for '%s'", filename.c_str());
+	size_learnt = false;
+	setSize(0);
+	delete leafHashes;
+	leafHashes = 0;
+}
+
 void QuickDC::QueueFile::addSource(FileSource* source)
 {
 	if (!source) return;
@@ -640,6 +658,7 @@ class QueueXMLReader : public Samurai::IO::XmlContentHandler
 
 			current = new QueueFile(name, tth, size);
 			current->setPriority(QueueFile::convertPriority(prio));
+			current->size_learnt = getAttribute(list, "learnt") != 0;
 
 			if (s_added)
 				current->added = Samurai::TimeStamp(static_cast<time_t>(Samurai::Util::Convert::to_int64(s_added)));
@@ -1065,13 +1084,17 @@ QuickDC::QueueFile* QuickDC::QueueManager::add(const char* filename, const char*
 	return file;
 }
 
-QuickDC::QueueFile* QuickDC::QueueManager::enqueue(const char* filename, const char* tth, uint64_t size)
+QuickDC::QueueFile* QuickDC::QueueManager::enqueue(const char* filename, const char* tth, uint64_t size, bool sizeLearnt)
 {
 	if (!filename || !*filename) return 0;
 
 	if (QueueFile* queued = (tth && *tth) ? getFileByTTH(tth) : 0)
 	{
-		if (!queued->getSize() && size) queued->setSize(size);
+		if (!queued->getSize() && size)
+		{
+			if (sizeLearnt) queued->learnSize(size);
+			else queued->setSize(size);
+		}
 		return queued;
 	}
 
@@ -1083,6 +1106,7 @@ QuickDC::QueueFile* QuickDC::QueueManager::enqueue(const char* filename, const c
 	}
 
 	QueueFile* file = new QueueFile(name.c_str(), tth, size);
+	file->size_learnt = sizeLearnt && size;
 	add(file);
 	return file;
 }
@@ -1277,7 +1301,7 @@ void QuickDC::QueueManager::getFilesNeedingSources(std::vector<QueueFile*>& out,
 		QueueFile* file = files[n];
 		if (file->getPriority() == QueueFile::PrioPaused) continue;
 		if (file->isComplete()) continue;
-		if (file->countSources() >= minSources) continue;
+		if (file->getSize() && file->countSources() >= minSources) continue;
 		out.push_back(file);
 	}
 }
@@ -1310,7 +1334,8 @@ bool QuickDC::QueueManager::getNextTransfer(QueueFile*& file, FileSource*& sourc
 	return true;
 }
 
-void QuickDC::QueueManager::onPartialSources(const char* hubUrl, const char* given, const char* tth, const char* indexes)
+void QuickDC::QueueManager::onPartialSources(const char* hubUrl, const char* given, const char* tth,
+                                              const char* indexes, bool vouched)
 {
 	if (!hubUrl || !given || !tth || !indexes) return;
 
@@ -1321,6 +1346,7 @@ void QuickDC::QueueManager::onPartialSources(const char* hubUrl, const char* giv
 	if (!file) return;
 
 	FileSource* source = file->findSource(hubUrl, id);
+	if (source && !vouched && !source->isPartial()) return;
 	if (!source)
 	{
 		std::string name("TTH:");
@@ -2389,6 +2415,7 @@ void QuickDC::QueueManager::processVerifications()
 		Samurai::IO::File part(file->getTempFilename());
 		part.remove();
 
+		file->doubtSize();
 		dirty = true;
 	}
 }
@@ -2505,6 +2532,7 @@ bool QuickDC::QueueManager::save()
 		XML::escape(xmlout, file->getLocalFilename());
 		xmlout->append("\" size=\"");
 		xmlout->append(std::to_string(file->getSize()));
+		if (file->size_learnt) xmlout->append("\" learnt=\"1");
 		xmlout->append("\" tth=\"");
 		XML::escape(xmlout, file->getTTH());
 		xmlout->append("\" added=\"");

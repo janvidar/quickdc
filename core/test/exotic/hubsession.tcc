@@ -6238,3 +6238,81 @@ EXO_TEST(hubsession_a_peer_vouched_for_by_an_unverified_hub_is_told_of_once,
 	EXO_ASSERT(!listener.errors.empty() && listener.errors[0].find("bob") != std::string::npos);
 	return 1;
 });
+
+/* ------------------------------------------------------------------------- */
+/* What an answer nobody asked for can change                                */
+/* ------------------------------------------------------------------------- */
+
+EXO_TEST(hubsession_an_unasked_search_answer_leaves_the_queue_alone,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready && s.login());
+	s.say("BINF BBBB NIbob ID" + std::string(39, 'B'));
+
+	const std::string tth(39, 'D');
+	QuickDC::QueueFile* file = core->queue->add(scratch("unasked.bin").c_str(), tth.c_str(), 0);
+	EXO_ASSERT(file != nullptr);
+	if (!file) return 0;
+	s.say("DRES BBBB AAAA FNunasked.bin SI4096 SL1 TR" + tth + " TOnobodys");
+	const uint64_t size = file->getSize();
+	const size_t sources = file->countSources();
+	core->queue->remove(file);
+
+	EXO_ASSERT_EQ_UINT(size, 0u);
+	EXO_ASSERT_EQ_UINT(sources, 0u);
+	return 1;
+});
+
+/* By UDP anybody can write anybody's name, and even their address. */
+EXO_TEST(hubsession_a_partial_status_is_believed_from_its_own_address,
+{
+	FakeHub fake;
+	Listener listener;
+	if (!fake.listen()) EXO_SKIP("could not listen on a loopback port");
+	Samurai::IO::Net::URL url("adc://127.0.0.1:" + std::to_string(fake.port()));
+	QuickDC::Hub ui(*core, &listener, &url);
+	ui.connect();
+	EXO_ASSERT(fake.accepted());
+	EXO_ASSERT(!loginOn(fake).empty());
+
+	const std::string cid(39, 'B');
+	const std::string tth(39, 'E');
+	fake.send("BINF BBBB NIbob I4198.51.100.9 U4412 ID" + cid);
+	EXO_ASSERT(pump([&] { return ui.getUserManager() && ui.getUserManager()->getUserByClientID(cid.c_str()); }));
+
+	const uint64_t size = 64 * 1024 * 1024;
+	QuickDC::QueueFile* file = core->queue->add(scratch("partial.bin").c_str(), tth.c_str(), size);
+	EXO_ASSERT(file != nullptr);
+	if (!file) return 0;
+
+	const auto says = [&](const char* from) {
+		const std::string line = "UPSR " + cid + " HI127.0.0.1:" + std::to_string(fake.port()) + " U4412 TR" + tth
+			+ " PC1 PI0,1\n";
+		Samurai::IO::Net::InetAddress address(from);
+		Samurai::IO::Net::InetSocketAddress at(address, 1412);
+		Samurai::IO::Net::DatagramPacket packet(reinterpret_cast<const uint8_t*>(line.data()), line.size());
+		packet.setAddress(&at);
+		ADC::DatagramHandler::onDatagram(*core, nullptr, &packet);
+	};
+
+	says("198.51.100.66");
+	const size_t forged = file->countSources();
+	says("198.51.100.9");
+	const size_t theirs = file->countSources();
+
+	QuickDC::FileSource* source = file->countSources() ? file->getSource(0) : nullptr;
+	bool kept = false;
+	if (source)
+	{
+		source->setAvailability("");
+		says("198.51.100.9");
+		kept = !source->isPartial();
+	}
+	core->queue->remove(file);
+
+	EXO_ASSERT_EQ_UINT(forged, 0u);
+	EXO_ASSERT_EQ_UINT(theirs, 1u);
+	EXO_ASSERT(kept);
+	return 1;
+});

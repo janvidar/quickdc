@@ -33,6 +33,10 @@ class SearchResult {
 
 		const char* getToken() const { return token.empty() ? 0 : token.c_str(); }
 
+		/** Whether it answers a search we remember sending; what does not is shown, and believed in nothing else. */
+		bool isAnswer() const { return answer; }
+		void setAnswer(bool on) { answer = on; }
+
 	protected:
 		/*
 		 * A string left empty is a field the result did not carry, which is what
@@ -46,6 +50,7 @@ class SearchResult {
 		std::string tth;
 		size_t tth_depth;
 		std::string token;
+		bool answer = false;
 };
 
 }

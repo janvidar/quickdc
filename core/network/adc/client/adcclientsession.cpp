@@ -688,7 +688,10 @@ void ADC::ClientSession::onTransferStopped(QuickDC::Transfer* which)
 			free(name);
 
 			if (!qfile->loadLeavesFromDisk())
+			{
 				QDBG("The leaf hashes for '%s' were no use", qfile->getTTH());
+				qfile->doubtSize();
+			}
 		}
 		discardLeafPart();
 

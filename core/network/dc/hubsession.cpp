@@ -734,8 +734,7 @@ void DC::HubSession::onSearchResult(QuickDC::Share::SearchResult* result)
 
 		if (qfile && nick && *nick)
 		{
-			if (!qfile->getSize() && result->getSize())
-				qfile->setSize(result->getSize());
+			qfile->learnSize(result->getSize());
 
 			if (!qfile->findSource(hubUrl, nick))
 			{

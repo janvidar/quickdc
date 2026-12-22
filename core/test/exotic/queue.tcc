@@ -876,3 +876,24 @@ EXO_TEST(queue_a_queue_that_could_not_be_read_is_not_written_over,
 	EXO_ASSERT_EQ_UINT(queue.size(), 1u);
 	return 1;
 });
+
+EXO_TEST(queue_whose_word_a_size_is_outlives_a_restart,
+{
+	Folder in;
+	{
+		QuickDC::QueueManager queue(in.at("queue.xml").c_str());
+		EXO_ASSERT(queue.enqueue(in.at("learnt.bin").c_str(), TTH1, 1000, true) != 0);
+		EXO_ASSERT(queue.enqueue(in.at("given.bin").c_str(), TTH2, 1000) != 0);
+	}
+
+	QuickDC::QueueManager queue(in.at("queue.xml").c_str());
+	QuickDC::QueueFile* learnt = queue.getFileByTTH(TTH1);
+	QuickDC::QueueFile* given = queue.getFileByTTH(TTH2);
+	EXO_ASSERT(learnt && given);
+	if (!learnt || !given) return 0;
+	learnt->doubtSize();
+	given->doubtSize();
+	EXO_ASSERT_EQ_UINT(learnt->getSize(), 0u);
+	EXO_ASSERT_EQ_UINT(given->getSize(), 1000u);
+	return 1;
+});

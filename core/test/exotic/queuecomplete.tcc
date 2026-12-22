@@ -432,3 +432,25 @@ EXO_TEST(queuecomplete_a_file_that_appeared_meanwhile_is_not_replaced,
 	}
 	return 1;
 });
+
+/* A wrong size fails the hash every time, so one only a search answer gave is learnt again; one we were given stays. */
+EXO_TEST(queuecomplete_a_size_learnt_from_a_search_is_doubted_when_the_hash_fails,
+{
+	for (const bool learnt : { true, false })
+	{
+		Download dl(learnt ? "learnt.bin" : "given.bin", learnt ? 6000 : 7000);
+		EXO_ASSERT(dl.ok);
+		if (learnt)
+		{
+			dl.file->setSize(0);
+			dl.file->learnSize(6000);
+		}
+		EXO_ASSERT(writeFile(dl.file->getTempFilename(), makeBytes(6000) + "x"));
+
+		dl.queue->commitChunk(dl.file, 0, dl.file->getSize());
+		EXO_ASSERT(pump(dl.queue.get(), [&] { return dl.file->getDoneBytes() == 0; }));
+		EXO_ASSERT_EQ_UINT(dl.file->getSize(), learnt ? 0u : 7000u);
+		EXO_ASSERT(!dl.file->isComplete());
+	}
+	return 1;
+});

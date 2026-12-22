@@ -236,6 +236,15 @@ class QueueFile {
 		inline uint64_t getSize() const { return size; }
 		void setSize(uint64_t size);
 
+		/** Take a size a search answer gave, on nobody's word but the answerer's. */
+		void learnSize(uint64_t size);
+
+		/**
+		 * What was fetched did not match the hash. Where the size came from a
+		 * search answer that may be why, so it is let go and learnt again.
+		 */
+		void doubtSize();
+
 		inline const Samurai::TimeStamp& getTimeAdded() const { return added; }
 
 		inline enum Priority getPriority() const { return priority; }
@@ -346,6 +355,7 @@ class QueueFile {
 		bool replaces = false;              // take filename even where something has it
 		std::string tth;                    // tth, empty if not known
 		uint64_t size;                      // size of file (0 if unknown)
+		bool size_learnt = false;           // from a search answer; see learnSize()
 		Samurai::TimeStamp added;           // the time the file was queued
 
 		/* The one hub to ask about this file; empty asks every one. */
@@ -666,10 +676,11 @@ class QueueManager {
 		 * "name (1).ext" and so on; getLocalFilename() says which. It is chosen
 		 * again when the file finishes, so nothing there by then is replaced.
 		 *
+		 * @param sizeLearnt whether 'size' is from a search answer; see QueueFile::learnSize().
 		 * @return the queue entry, the one already there for this hash; 0 where no
 		 *         free name was found.
 		 */
-		QueueFile* enqueue(const char* filename, const char* tth, uint64_t size);
+		QueueFile* enqueue(const char* filename, const char* tth, uint64_t size, bool sizeLearnt = false);
 
 		/** Add a queue entry. Ownership is taken over. */
 		void add(QueueFile*);
@@ -728,8 +739,11 @@ class QueueManager {
 		/**
 		 * A peer told us which parts of a queued file it holds (PSR).
 		 * @param id the CID on ADC, the nickname on NMDC.
+		 * @param vouched whether the hub says it is from them. Where not, a source
+		 *        known to have all of the file is not taken to have less.
 		 */
-		void onPartialSources(const char* hubUrl, const char* id, const char* tth, const char* indexes);
+		void onPartialSources(const char* hubUrl, const char* id, const char* tth, const char* indexes,
+		                      bool vouched = true);
 
 		/**
 		 * Open a queued file's cached leaf hashes, for upload (PFSR).

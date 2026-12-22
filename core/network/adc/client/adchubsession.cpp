@@ -912,7 +912,7 @@ void ADC::HubSession::onSearchResult(QuickDC::Share::SearchResult* result)
 	 * Never ourselves: onSearch() sees to it that we do not answer our own
 	 * searches, and this is the other half of that rule.
 	 */
-	if (queue && hubUrl && result->getTTH() && result->getUser()
+	if (queue && hubUrl && result->isAnswer() && result->getTTH() && result->getUser()
 		&& result->getUser() != getLocalUser())
 	{
 		QuickDC::QueueFile* qfile = queue->getFileByTTH(result->getTTH());
@@ -920,8 +920,7 @@ void ADC::HubSession::onSearchResult(QuickDC::Share::SearchResult* result)
 
 		if (qfile && cid && *cid)
 		{
-			if (!qfile->getSize() && result->getSize())
-				qfile->setSize(result->getSize());
+			qfile->learnSize(result->getSize());
 
 			if (QuickDC::FileSource* known = qfile->findSource(hubUrl, cid))
 			{

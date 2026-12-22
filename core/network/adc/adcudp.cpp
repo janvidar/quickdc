@@ -19,6 +19,8 @@
 #include "network/hubmanager.h"
 #include "network/downloadqueue.h"
 #include "network/hubsession.h"
+#include "network/peeraddress.h"
+#include "network/user.h"
 #include "network/usermanager.h"
 #include "share/searchresult.h"
 
@@ -49,7 +51,7 @@ void ADC::DatagramHandler::onDatagram(QuickDC::Core& core, Samurai::IO::Net::Dat
 				break;
 
 			case FOURCC('U','P','S','R'):
-				onPartialStatus(core, &cmd);
+				onPartialStatus(core, packet, &cmd);
 				break;
 
 			default:
@@ -63,7 +65,31 @@ void ADC::DatagramHandler::onDatagram(QuickDC::Core& core, Samurai::IO::Net::Dat
 	}
 }
 
-void ADC::DatagramHandler::onPartialStatus(QuickDC::Core& core_, ADC::Command* cmd)
+namespace {
+
+/* The address a datagram came from, or empty. */
+std::string senderOf(Samurai::IO::Net::DatagramPacket* packet)
+{
+	const auto* from = packet
+		? dynamic_cast<const Samurai::IO::Net::InetSocketAddress*>(packet->getAddress()) : nullptr;
+	return from && from->getAddress() ? from->getAddress()->toString() : std::string();
+}
+
+bool isAt(const QuickDC::User* user, const std::string& address)
+{
+	return user && (QuickDC::sameAddress(address, user->getAddressIPv4())
+		|| QuickDC::sameAddress(address, user->getAddressIPv6()));
+}
+
+}
+
+/*
+ * Whom it is from is written in it, and anybody on a hub can write that, so it is
+ * believed only from the address the hub has for them. An address can be forged as
+ * well, which is why even then it takes nothing away: see onPartialSources().
+ */
+void ADC::DatagramHandler::onPartialStatus(QuickDC::Core& core_, Samurai::IO::Net::DatagramPacket* packet,
+                                           ADC::Command* cmd)
 {
 	char* tth  = cmd->getArgument("TR", 2, 0);
 	char* pi   = cmd->getArgument("PI", 2, 0);
@@ -77,22 +103,32 @@ void ADC::DatagramHandler::onPartialStatus(QuickDC::Core& core_, ADC::Command* c
 
 	/* On an NMDC hub we will not know the sender's client ID; NI is what
 	   identifies them, and is how a FileSource records an NMDC user. */
-	QuickDC::Hub* hub = (cid) ? core->hubs->lookupUserByClientID(cid) : 0;
+	const std::string sender = senderOf(packet);
+	QuickDC::Hub* hub = (cid) ? core->hubs->lookupUserByClientID(cid, [&](const QuickDC::Hub& at) {
+		QuickDC::UserManager* users = at.getUserManager();
+		return !users || !isAt(users->getUserByClientID(cid), sender);
+	}) : 0;
 	const char* id = cid;
 
 	if (!hub && nick)
 	{
 		hub = core->hubs->lookupUserByNick(nick);
 		id = nick;
+
+		/* An NMDC hub seldom says where anybody is. */
+		QuickDC::UserManager* users = hub ? hub->getUserManager() : 0;
+		const QuickDC::User* user = users ? users->getUserByNick(nick) : 0;
+		const bool known = user && (*user->getAddressIPv4() || *user->getAddressIPv6() || *user->getClientID());
+		if (known && !isAt(user, sender)) hub = 0;
 	}
 
 	if (!hub || !id)
 	{
-		QDBG("Ignoring partial file status from a peer we share no hub with");
+		QDBG("Ignoring partial file status that is not from anybody we share a hub with");
 		return;
 	}
 
-	core->queue->onPartialSources(hub->getUrl(), id, tth, pi);
+	core->queue->onPartialSources(hub->getUrl(), id, tth, pi, false);
 }
 
 /*
@@ -202,6 +238,7 @@ void ADC::DatagramHandler::onSearchResult(QuickDC::Core& core_, ADC::Command* cm
 	/* Borrowed from the user manager; the cast is because SearchResult stores
 	   a mutable pointer. */
 	result->setUser(const_cast<QuickDC::User*>(users->getUserByClientID(cid)));
+	result->setAnswer(answered.has_value());
 
 	/* Takes ownership of 'result'. */
 	hub->onSearchResult(result);
