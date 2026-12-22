@@ -752,32 +752,6 @@ void ADC::HubSession::EventUserQuit(const QuickDC::User* data, const char* msg)
 
 void ADC::HubSession::EventUserInfo(const QuickDC::User* data)
 {
-	if (!sid.empty() && sid == data->getID())
-	{
-		if (userState != QuickDC::HubSession::StateNormal)
-		{
-			if (userState == QuickDC::HubSession::StateVerify)
-			{
-				if (data->isOp())
-				{
-					access = QuickDC::HubSession::AccessOperator;
-				}
-				else
-				{
-					access = QuickDC::HubSession::AccessRegistered;
-				}
-			}
-			else
-			{
-				access = QuickDC::HubSession::AccessNormal;
-			}
-			userState = QuickDC::HubSession::StateNormal;
-			markEstablished();
-			listener->EventHubStatus(QuickDC::HubListener::HubLoggedIn);
-			/* One more hub we are on, which the others were told a count of. */
-			getCore().hubs->requestClientInfoUpdate();
-		}
-	}
 	listener->EventUserUpdate(data);
 }
 
@@ -1593,21 +1567,32 @@ void ADC::HubSession::onUserInfo(const char* id, QuickDC::User* data, uint64_t o
 
 		case QuickDC::HubSession::StateIdentify:
 		case QuickDC::HubSession::StateVerify:
-			userState = QuickDC::HubSession::StateNormal;
-			markEstablished();
-
-			/* This is the transition, so this is where it gets reported.
-			   EventUserInfo() also tries to, and cannot: it is reached through
-			   users->info() below, by which time the state it tests has already
-			   been moved. */
-			listener->EventHubStatus(QuickDC::HubListener::HubLoggedIn);
-			/* One more hub we are on, which the others were told a count of. */
-			getCore().hubs->requestClientInfoUpdate();
-			break;
-
 		case QuickDC::HubSession::StateNormal:
 			break;
 	}
+
+	/* Our own comes after everybody else's, and is what says we are in and as what. */
+	if (!sid.empty() && sid == id)
+	{
+		const bool entering = userState != QuickDC::HubSession::StateNormal;
+		const bool registered = userState == QuickDC::HubSession::StateVerify
+			|| (!entering && access != QuickDC::HubSession::AccessNormal);
+		const auto now = data->isOp() ? QuickDC::HubSession::AccessOperator
+			: registered ? QuickDC::HubSession::AccessRegistered : QuickDC::HubSession::AccessNormal;
+		const bool moved = access != now;
+		access = now;
+
+		if (entering)
+		{
+			userState = QuickDC::HubSession::StateNormal;
+			markEstablished();
+			listener->EventHubStatus(QuickDC::HubListener::HubLoggedIn);
+		}
+
+		/* The other hubs are told how many we are on, and as what. */
+		if (entering || moved) getCore().hubs->requestClientInfoUpdate();
+	}
+
 	users->info(id, data, oldShare, changed);
 }
 
