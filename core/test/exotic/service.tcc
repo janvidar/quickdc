@@ -685,7 +685,8 @@ EXO_TEST(service_the_local_hub_is_administered_through_commands,
  */
 EXO_TEST(service_a_file_fetched_from_chat_takes_nobodys_name,
 {
-	const std::string folder = scratch("downloads");
+	/* As the core says it: with a drive in front on Windows. */
+	const std::string folder = Samurai::IO::File::resolvePath(scratch("downloads"));
 	std::filesystem::create_directories(folder);
 	const auto put = [&](const char* leaf, const char* text) {
 		if (FILE* fh = fopen((folder + "/" + leaf).c_str(), "wb")) { fputs(text, fh); fclose(fh); }

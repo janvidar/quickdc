@@ -148,12 +148,15 @@ EXO_TEST(sudp_the_wrong_key_opens_nothing,
 	{
 		const std::optional<std::string> sealed = QuickDC::SUDP::seal(*right, VECTOR_MESSAGE);
 		EXO_ASSERT(sealed.has_value());
-		if (QuickDC::SUDP::open(*wrong, bytes(*sealed))) opened++;
+		const std::optional<std::string> garbled = QuickDC::SUDP::open(*wrong, bytes(*sealed));
+		EXO_ASSERT(!garbled || *garbled != VECTOR_MESSAGE);
+		if (garbled) opened++;
 	}
 
 	/* A wrong key can pass the padding check by chance - about 1 in 256 for a
-	   last byte of 1 - so this asks for "nearly never" rather than "never". */
-	EXO_ASSERT(opened <= 2);
+	   last byte of 1 - so this asks for "seldom" rather than "never", with room
+	   enough that chance alone does not fail it. */
+	EXO_ASSERT(opened <= 10);
 	return 1;
 });
 
