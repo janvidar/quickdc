@@ -5173,6 +5173,24 @@ EXO_TEST(hubsession_a_corrected_address_is_read_from_its_own_field,
 	return 1;
 });
 
+/* The time a ban has left is a number the hub chose. */
+EXO_TEST(hubsession_a_ban_lasts_as_long_as_the_hub_says_or_for_good,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready && s.login());
+
+	const std::pair<const char*, int> cases[] = {
+		{"60", 61}, {"-1", -1}, {"0", -1}, {"2147483647", -1}, {"99999999999999999999", -1}
+	};
+	for (const auto& [left, wait] : cases)
+	{
+		s.say(std::string("ISTA 232 Banned TL") + left);
+		EXO_ASSERT(s.session->getReconnectTime() == wait);
+	}
+	return 1;
+});
+
 /* How long is long enough to count as having worked. */
 EXO_TEST(hubsession_only_a_connection_that_lasted_resets_the_backoff,
 {

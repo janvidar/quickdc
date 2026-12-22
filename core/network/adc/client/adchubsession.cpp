@@ -2243,11 +2243,9 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 				{
 					char* arg = cmd->getArgument("TL", 2, 1);
 					if (arg && strlen(arg)) {
-						reconnect_time = Samurai::Util::Convert::to_int32(arg);
-						if (reconnect_time == 0)
-							reconnect_time = -1;
-						else
-							reconnect_time++;
+						/* Negative is for good, and so is what does not fit. */
+						const int32_t left = Samurai::Util::Convert::to_int32(arg);
+						reconnect_time = left > 0 && left < INT32_MAX ? left + 1 : -1;
 					}
 				}
 				else
