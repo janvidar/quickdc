@@ -7,6 +7,7 @@
 #define HAVE_QUICKDC_CORE_API_H
 
 #include <samurai/eventloop.h>
+#include <samurai/io/net/tlscontext.h>
 #include <samurai/timestamp.h>
 
 #include "api/inbox.h"
@@ -322,8 +323,26 @@ class Core {
 		/** Where this core keeps what it writes, "~" expanded; the configuration's own folder for a core built from files. */
 		std::string homeDirectory;
 
+		/**
+		 * The certificate of the local hub at its onion address, and that of whatever
+		 * is reached at this computer's own. Each is a pair of its own, as is the one
+		 * loop().tls() presents to peers and hubs in Tor mode: one certificate at two
+		 * of them would say that they are the same person's. Null without keys.
+		 */
+		Samurai::IO::Net::TlsContext* onionHubTls() { return hubTls.hasKeys() ? &hubTls : nullptr; }
+		Samurai::IO::Net::TlsContext* ownTls() { return clearTls.hasKeys() ? &clearTls : nullptr; }
+
 	protected:
-		/* First, so it is the last thing destroyed: the inbox below holds a socket on it. */
+		/** Present the certificates of Tor mode, or those of outside it; made where there are none. */
+		void presentCertificates(bool tor);
+
+		/* Before the loop, whose sockets use them. */
+		Samurai::IO::Net::TlsContext clearTls;
+		Samurai::IO::Net::TlsContext hubTls;
+		/* Empty in a core built from files, which has no certificate of its own. */
+		std::string certificates;
+
+		/* Before the rest, so it is destroyed after it: the inbox below holds a socket on it. */
 		Samurai::EventLoop eventLoop;
 
 		int references;

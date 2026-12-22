@@ -346,6 +346,94 @@ EXO_TEST(tor_each_door_takes_its_own_protocol,
 	return 1;
 });
 
+namespace {
+
+/* Takes any certificate, and says whose it was. */
+struct Caller : Samurai::IO::Net::SocketEventHandler {
+	std::shared_ptr<Samurai::IO::Net::Socket> socket;
+	std::string fingerprint;
+	bool closed = false;
+
+	Caller(Samurai::EventLoop& loop, uint16_t port)
+	{
+		socket = Samurai::IO::Net::Socket::create(loop, this, std::string("127.0.0.1"), port);
+		socket->TLSsetAllowUntrusted(true);
+		socket->connect();
+	}
+	~Caller() override { if (socket) socket->setEventHandler(nullptr); }
+
+	void EventConnected(const Samurai::IO::Net::Socket*) override
+	{
+		if (socket->TLSInitialize(false)) socket->TLSsendHandshake();
+	}
+	void EventTLSConnected(const Samurai::IO::Net::Socket*) override
+	{
+		if (const auto digest = socket->TLSgetPeerCertificateSHA256()) fingerprint.assign(digest->begin(), digest->end());
+	}
+	void EventDisconnected(const Samurai::IO::Net::Socket*) override { closed = true; }
+	void EventError(const Samurai::IO::Net::Socket*, Samurai::IO::Net::SocketError, const char*) override { closed = true; }
+};
+
+}
+
+/*
+ * One certificate in two places says they are the same person's: the peer port and
+ * its onion, or the onion of the hub and that of who keeps it.
+ */
+EXO_TEST(tor_each_address_has_a_certificate_of_its_own,
+{
+	Samurai::EventLoop scratchLoop;
+	const uint16_t port = SparePort::paired(scratchLoop);
+	if (!port) EXO_SKIP("no spare port");
+
+	const std::string home = scratch("certificates");
+	struct Gone { std::string dir; ~Gone() { std::error_code ec; std::filesystem::remove_all(dir, ec); } } gone{home};
+	{
+		std::filesystem::create_directories(home);
+		QuickDC::Preferences written(home + "/quickdc.conf");
+		QuickDC::setNetworkMode(written, QuickDC::NetworkMode::Passive);
+		written.setString("Network", "Bind", "127.0.0.1");
+		written.setString("Network", "Bind6", "");
+		written.setString("Network", "Port", std::to_string(port));
+		written.setString("Network", "Tor proxy", "127.0.0.1:9");
+		written.setString("Network", "Tor control", "127.0.0.1:9");
+		written.setBool("Network", "Built-in Tor", false);
+		written.setString("Network", "Reachability server", "");
+		written.write();
+	}
+
+	QuickDC::Core own(QuickDC::Core::Home{home, {}, {}});
+	const auto turn = [&] { own.run(); };
+	const auto at = [&](uint16_t where) {
+		Caller caller(own.loop(), where);
+		FakeTor::pump(turn, [&] { return !caller.fingerprint.empty() || caller.closed; });
+		return caller.fingerprint;
+	};
+	const auto announced = [&] {
+		const auto digest = own.loop().tls().getOwnCertificateSHA256();
+		return digest ? std::string(digest->begin(), digest->end()) : std::string();
+	};
+
+	const std::string clear = at(port);
+	EXO_ASSERT(!clear.empty());
+	EXO_ASSERT(announced() == clear);
+	EXO_ASSERT(!std::filesystem::exists(home + "/ssl/tor-peer.key"));
+
+	QuickDC::setNetworkMode(*own.config, QuickDC::NetworkMode::Tor);
+	EXO_ASSERT(FakeTor::pump(turn, [&] { return own.server->peerDoor() && own.server->hubDoor(); }));
+	const std::string peer = at(own.server->peerDoor());
+	const std::string hub = at(own.server->hubDoor());
+	EXO_ASSERT(!peer.empty() && !hub.empty());
+	EXO_ASSERT(peer != clear && hub != clear && peer != hub);
+	EXO_ASSERT(announced() == peer);
+	EXO_ASSERT(at(port) == clear);
+
+	QuickDC::setNetworkMode(*own.config, QuickDC::NetworkMode::Passive);
+	EXO_ASSERT(FakeTor::pump(turn, [&] { return !own.server->peerDoor(); }));
+	EXO_ASSERT(announced() == clear);
+	return 1;
+});
+
 /* No reachability check: it would measure this host, and tell the server where it is. */
 EXO_TEST(tor_nothing_is_measured,
 {

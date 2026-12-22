@@ -676,6 +676,7 @@ void QuickDC::Core::Automation::measure(const NetworkPlan& plan)
 void QuickDC::Core::Automation::reroute()
 {
 	if (core->identity && core->config) core->identity->use(QuickDC::torMode(*core->config));
+	if (core->config) core->presentCertificates(QuickDC::torMode(*core->config));
 	if (core->shares) core->shares->createFileLists(core->hash && core->hash->isBusy());
 	if (core->hubs) core->hubs->reroute();
 	if (!core->connections) return;
@@ -844,6 +845,23 @@ void QuickDC::Core::Automation::reconcile()
 }
 
 
+void QuickDC::Core::presentCertificates(bool tor)
+{
+	if (certificates.empty()) return;
+
+	const auto present = [this](Samurai::IO::Net::TlsContext& context, const char* name)
+	{
+		const std::string key = certificates + name + ".key";
+		const std::string certificate = certificates + name + ".crt";
+		ensureCertificate(key.c_str(), certificate.c_str());
+		context.setKeys(key.c_str(), certificate.c_str());
+	};
+
+	present(clearTls, "quickdc");
+	present(eventLoop.tls(), tor ? "tor-peer" : "quickdc");
+	if (tor) present(hubTls, "tor-hub");
+}
+
 QuickDC::Core::Core() : Core(Home{QUICKDC_HOME, {}, {}, true})
 {
 }
@@ -901,10 +919,8 @@ QuickDC::Core::Core(const Home& home)
 	reachability6 = new QuickDC::Reachability();
 	searchTokens = new QuickDC::SearchTokens();
 
-	const std::string key = dir + "/ssl/quickdc.key";
-	const std::string certificate = dir + "/ssl/quickdc.crt";
-	ensureCertificate(key.c_str(), certificate.c_str());
-	eventLoop.tls().setKeys(key.c_str(), certificate.c_str());
+	certificates = dir + "/ssl/";
+	presentCertificates(torMode(*config));
 
 	hash = new QuickDC::Hash::Manager((dir + "/hashdb.cache").c_str());
 	shares = new QuickDC::Share::Manager(config, hash, dir.c_str());

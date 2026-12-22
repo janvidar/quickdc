@@ -496,6 +496,10 @@ void QuickDC::ProtocolProbe::probe() {
 			if (secure) break;
 
 			QDBG("TLS connection; deferring the probe until the handshake is done");
+			/* At a peer's door, the loop's: the one the hubs were told of. */
+			if (Samurai::IO::Net::TlsContext* keys = door == Door::Hub ? getCore().onionHubTls()
+			    : door == Door::Any ? getCore().ownTls() : nullptr)
+				socket->TLSsetContext(keys);
 			if (!socket->TLSInitialize(true))
 			{
 				QERR("Unable to accept a TLS connection");
