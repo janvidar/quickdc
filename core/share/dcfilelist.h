@@ -112,6 +112,8 @@ class XMLFileListHandler : public Samurai::IO::XmlContentHandler {
 		Samurai::IO::Buffer* source;
 		RemoteDir* root;
 		RemoteDir* currentDir;
+		/* Where each open <Directory> was opened from, one that had no name included. */
+		std::vector<RemoteDir*> parents;
 		/* Open <Directory> elements inside a subtree refused for its depth,
 		   waiting for their end tags. Nothing in them is built. */
 		size_t skipped;

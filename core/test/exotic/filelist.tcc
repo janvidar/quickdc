@@ -457,6 +457,50 @@ EXO_TEST(filelist_directory_with_an_empty_name,
 	return 1;
 });
 
+/* Its end tag closes it and not the directory around it. */
+EXO_TEST(filelist_a_directory_with_no_name_closes_only_itself,
+{
+	EXO_ASSERT(check("nameless directory inside another",
+			LIST("<Directory Name=\"a\"><Directory/><Directory Name=\"\"></Directory>"
+			     "<File Name=\"x\" Size=\"1\" TTH=\"T\"/></Directory>"
+			     "<File Name=\"y\" Size=\"2\" TTH=\"U\"/>"),
+			"[a(x,1,T)](y,2,U)"));
+
+	bool ok = false;
+	delete decode(LIST("<Directory/><File Name=\"x\" Size=\"1\" TTH=\"T\"/>"), ok);
+	EXO_ASSERT(ok);
+	return 1;
+});
+
+/* ADC 4.1: a list with one of these in it is ignored, not mended. */
+EXO_TEST(filelist_a_name_that_is_a_path_refuses_the_list,
+{
+	for (const char* name : {".", "..", "../x", "/etc/x", "a/b", "&#47;x"})
+	{
+		const std::string file = std::string("<FileListing Version=\"1\" Base=\"/\"><File Name=\"")
+			+ name + "\" Size=\"1\" TTH=\"T\"/></FileListing>";
+		const std::string dir = std::string("<FileListing Version=\"1\" Base=\"/\"><Directory Name=\"")
+			+ name + "\"/></FileListing>";
+
+		bool ok = true;
+		delete decode(file.c_str(), ok);
+		EXO_ASSERT(!ok);
+		ok = true;
+		delete decode(dir.c_str(), ok);
+		EXO_ASSERT(!ok);
+	}
+
+	for (const char* name : {"...", "..a", "a..", ".hidden", "a\\b"})
+	{
+		const std::string file = std::string("<FileListing Version=\"1\" Base=\"/\"><File Name=\"")
+			+ name + "\" Size=\"1\" TTH=\"T\"/></FileListing>";
+		bool ok = false;
+		delete decode(file.c_str(), ok);
+		EXO_ASSERT(ok);
+	}
+	return 1;
+});
+
 /* A missing size is not a reason to drop the file. */
 EXO_TEST(filelist_file_with_no_size,
 {

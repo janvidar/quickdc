@@ -148,6 +148,16 @@ void Share::XMLFileListHandler::endDocument() {
  */
 #define MAX_FILELIST_DEPTH 128
 
+/*
+ * ADC 4.1 has a list holding "." or ".." ignored whole. A separator is refused with
+ * them: no file system allows '/' in a name, so it is only ever there to be mistaken
+ * for a path.
+ */
+static bool isForbiddenName(std::string_view name)
+{
+	return name == "." || name == ".." || name.find('/') != std::string_view::npos;
+}
+
 static size_t depthOf(const Share::RemoteDir* dir)
 {
 	size_t depth = 0;
@@ -187,10 +197,15 @@ void Share::XMLFileListHandler::startElement(std::string_view, std::string_view 
 				name = attributes[n].second.c_str();
 		}
 
+		if (name && isForbiddenName(name)) onProblem();
+
+		parents.push_back(currentDir);
+
 		if (name && *name) {
 			if (depthOf(currentDir) >= MAX_FILELIST_DEPTH) {
 				QERR("File list nests deeper than %d directories; refusing it", MAX_FILELIST_DEPTH);
 				onProblem();
+				parents.pop_back();
 				skipped = 1;
 				return;
 			}
@@ -212,6 +227,8 @@ void Share::XMLFileListHandler::startElement(std::string_view, std::string_view 
 			else if (Samurai::Util::iequals(attributes[n].first, "Size"))
 				size = Samurai::Util::Convert::to_uint64(attributes[n].second.c_str());
 		}
+		if (name && isForbiddenName(name)) onProblem();
+
 		if (name && *name && tth && *tth)
 			new Share::RemoteFile(name, size, tth, currentDir);
 	}
@@ -222,8 +239,9 @@ void Share::XMLFileListHandler::endElement(std::string_view, std::string_view ta
 
 	if (Samurai::Util::iequals(element, "Directory")) {
 		if (skipped) { skipped--; return; }
-		if (!currentDir) { onProblem(); return; }
-		currentDir = currentDir->getParent();
+		if (parents.empty()) { onProblem(); return; }
+		currentDir = parents.back();
+		parents.pop_back();
 	}
 }
 
