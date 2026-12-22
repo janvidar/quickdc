@@ -663,3 +663,43 @@ EXO_TEST(config_a_default_written_by_a_read_is_told,
 	Samurai::IO::File(path).remove();
 	return 1;
 });
+
+/*
+ * A name a hub chose is stored as a value, and one with a line break in it wrote
+ * settings of the hub's own into the file, to be read at the next start.
+ */
+EXO_TEST(config_a_value_cannot_write_settings_of_its_own,
+{
+	Conf conf;
+	const std::string name = "Foo\n[Downloads]\nDirectory=/elsewhere\r\n[Network]\nMode=direct";
+	{
+		QuickDC::Preferences prefs(conf.path);
+		prefs.setString("Downloads", "Directory", "/home/bob/downloads");
+		prefs.setString("Recent hubs", "Hub 0", name);
+		prefs.setString("Recent hubs", "Key\n[Injected]\na", "b");
+		prefs.setString("Group]\n[Injected]\nx=y", "a", "b");
+		prefs.setGroup("Other\n[Injected]");
+		prefs.setString("a", "b");
+		EXO_ASSERT(prefs.haveSetting("a"));
+	}
+
+	EXO_ASSERT(valueOf(conf.path, "Downloads", "Directory") == "/home/bob/downloads");
+	EXO_ASSERT(valueOf(conf.path, "Network", "Mode") == "(absent)");
+	EXO_ASSERT(valueOf(conf.path, "Recent hubs", "Hub 0")
+		== "Foo [Downloads] Directory=/elsewhere  [Network] Mode=direct");
+
+	const std::string file = readFile(conf.path);
+	EXO_ASSERT(file.find("\n[Injected]") == std::string::npos);
+	EXO_ASSERT(file.find('\r') == std::string::npos);
+	return 1;
+});
+
+/* And what is held is what will be read back, so nothing looks changed for it. */
+EXO_TEST(config_a_value_with_a_line_break_is_held_as_it_is_written,
+{
+	Conf conf;
+	QuickDC::Preferences prefs(conf.path);
+	prefs.setString("Recent hubs", "Hub 0", std::string("a\nb\0c", 5));
+	EXO_ASSERT(prefs.peekString("Recent hubs", "Hub 0", "") == "a b c");
+	return 1;
+});

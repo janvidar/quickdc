@@ -25,7 +25,7 @@ Preferences::~Preferences() {
 }
 
 void Preferences::setGroup(const std::string& group) {
-	current = group;
+	current = singleLine(group);
 }
 
 int Preferences::getNumber(const std::string& key, const int defval) {
@@ -154,7 +154,11 @@ void Preferences::remove(const std::string& group, const std::string& key) {
 	erase(group, key);
 }
 
-void Preferences::put(const std::string& group, const std::string& key, const std::string& value) {
+void Preferences::put(const std::string& group_, const std::string& key_, const std::string& value_) {
+	const std::string group = singleLine(group_);
+	const std::string key = singleLine(key_);
+	const std::string value = singleLine(value_);
+
 	Preferences::group& section = groups[group];
 	const auto found = section.find(key);
 	if (found != section.end() && found->second == value) return;

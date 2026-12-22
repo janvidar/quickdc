@@ -58,6 +58,13 @@ class IniParser : public Backend {
 		 */
 		virtual void readSetting(const std::string& name, const std::string& value) override = 0;
 		
+		/**
+		 * 'text' with what ends a line made a space. The file has no escaping, so a
+		 * line break in a value starts a setting, or a section, of its own - and values
+		 * include names that hubs and other users chose.
+		 */
+		static std::string singleLine(std::string text);
+
 	protected:	
 		virtual bool write() override;
 		virtual bool read() override;

@@ -8,6 +8,7 @@
 #include <samurai/timestamp.h>
 #include <samurai/io/buffer.h>
 
+#include <algorithm>
 #include <map>
 #include <string>
 
@@ -40,9 +41,15 @@ void IniParser::writeEnd() {
 	buffer->append("; End of file.\n");
 }
 
+std::string IniParser::singleLine(std::string text) {
+	std::replace_if(text.begin(), text.end(),
+		[](char c) { return c == '\n' || c == '\r' || c == '\0'; }, ' ');
+	return text;
+}
+
 void IniParser::writeSectionStart(const std::string& group) {
 	buffer->append('[');
-	buffer->append(group);
+	buffer->append(singleLine(group));
 	buffer->append("]\n");
 }
 
@@ -51,9 +58,9 @@ void IniParser::writeSectionEnd(const std::string&) {
 }
 
 void IniParser::writeSetting(const std::string& name, const std::string& value) {
-	buffer->append(name);
+	buffer->append(singleLine(name));
 	buffer->append('=');
-	buffer->append(value);
+	buffer->append(singleLine(value));
 	buffer->append('\n');
 }
 

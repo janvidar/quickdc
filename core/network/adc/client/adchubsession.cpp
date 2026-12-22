@@ -43,6 +43,7 @@
 #include "config/settings.h"
 #include "network/tor.h"
 #include "network/onionservice.h"
+#include <algorithm>
 #include <optional>
 #ifdef _WIN32
 #include <ws2tcpip.h>
@@ -1627,6 +1628,19 @@ bool ADC::HubSession::saltIsUsable(const std::string& salt)
 		if (listener)
 			listener->EventSystemError("This hub asked for a password with too "
 				"little randomness to protect it - not logging in");
+		return false;
+	}
+
+	/* Kept as it came, or the next offer of the same one would not be recognised. */
+	const bool base32 = std::all_of(salt.begin(), salt.end(), [](char c) {
+		return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '2' && c <= '7');
+	});
+	if (!base32)
+	{
+		QERR("The hub offered a salt that is not base32");
+		if (listener)
+			listener->EventSystemError("This hub asked for a password in a way that "
+				"cannot be read - not logging in");
 		return false;
 	}
 

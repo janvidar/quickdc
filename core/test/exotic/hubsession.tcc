@@ -5738,6 +5738,27 @@ EXO_TEST(hubsession_a_status_from_a_peer_does_not_speak_for_the_hub,
 	return 1;
 });
 
+/* A salt is kept to know it again, and is not a way to write anything else down. */
+EXO_TEST(hubsession_a_salt_that_is_not_base32_is_not_answered,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready);
+
+	std::string line;
+	EXO_ASSERT(s.hub.nextLine(line));
+	s.say("ISUP ADBASE");
+	s.say("ISID AAAA");
+	EXO_ASSERT(s.hub.nextLine(line));
+
+	s.say("IGPA ABCDEFGHIJKLMNOPQRSTUVWXYZ234567\\n[adcs://other]\\nKeyprint=x");
+	s.session->sendPassword("never-sent");
+	pump([] { return false; }, 300);
+	s.hub.drain();
+	EXO_ASSERT(s.hub.received.find("HPAS") == std::string::npos);
+	return 1;
+});
+
 /* The password every hub is given, typed in again for one, is not kept as that hub's own. */
 EXO_TEST(hubsession_the_shared_password_typed_in_is_not_pinned_to_the_hub,
 {
