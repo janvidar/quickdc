@@ -2826,6 +2826,30 @@ EXO_TEST(adchub_an_account_taken_back_ends_the_session_it_let_in,
 	return 1;
 });
 
+EXO_TEST(adchub_a_private_message_does_not_say_its_own_time,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+
+	Client alice, bob;
+	EXO_ASSERT(alice.connect(s.port()));
+	EXO_ASSERT(alice.login(makeIdentity(98), "alice"));
+	EXO_ASSERT(bob.connect(s.port()));
+	EXO_ASSERT(bob.login(makeIdentity(99), "bob"));
+
+	std::string line;
+	alice.send("DMSG " + alice.sid + " " + bob.sid + " TSnot\\sa\\sfield PM" + alice.sid + " TS1000");
+	EXO_ASSERT(bob.waitFor("DMSG", line));
+	EXO_ASSERT(line.find("TS1000") == std::string::npos);
+	EXO_ASSERT(line.find("TSnot\\sa\\sfield") != std::string::npos);
+	EXO_ASSERT(line.find("PM" + alice.sid) != std::string::npos);
+
+	alice.send("EMSG " + alice.sid + " " + bob.sid + " hi TS1000");
+	EXO_ASSERT(bob.waitFor("EMSG", line));
+	EXO_ASSERT(line.find("TS1000") == std::string::npos);
+	return 1;
+});
+
 EXO_TEST(adchub_a_nickname_that_is_not_one_is_refused,
 {
 	Server s;
@@ -2844,5 +2868,26 @@ EXO_TEST(adchub_a_nickname_that_is_not_one_is_refused,
 	Client c;
 	EXO_ASSERT(c.connect(s.port()));
 	EXO_ASSERT(c.login(makeIdentity(seed), "Jan\\sVidar"));
+	return 1;
+});
+
+EXO_TEST(adchub_a_search_result_from_somebody_not_logged_in_is_not_passed_on,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+
+	Client alice, bob;
+	EXO_ASSERT(alice.connect(s.port()));
+	EXO_ASSERT(alice.login(makeIdentity(110), "alice"));
+
+	std::string line;
+	EXO_ASSERT(bob.connect(s.port()));
+	bob.send("HSUP ADBASE ADTIGR");
+	EXO_ASSERT(bob.waitFor("ISID", line));
+	const std::string sid = line.substr(5, 4);
+
+	bob.send("DRES " + sid + " " + alice.sid + " FNx SI1");
+	settle(alice);
+	EXO_ASSERT(!alice.sawLine({"DRES"}));
 	return 1;
 });

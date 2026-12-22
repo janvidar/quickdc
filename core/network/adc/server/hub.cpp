@@ -500,7 +500,7 @@ void ADC::LocalHub::Hub::admit(ADC::LocalHub::User* user) {
 void ADC::LocalHub::Hub::onRES(ADC::Command* cmd) {
 	CHECK_SID_OK();
 	ADC::LocalHub::User* target = lookupUser(ADC::SID::fromString(cmd->getTargetID()));
-	if (target && target->state == State_Normal) {
+	if (user->state == State_Normal && target && target->state == State_Normal) {
 		send(cmd, target);
 	}
 }
@@ -524,8 +524,11 @@ void ADC::LocalHub::Hub::onMSG(ADC::Command* cmd) {
 	   to somebody who has just left is for nobody, not for everybody. */
 	if (cmd->isCommandDirect() || cmd->isCommandEcho()) {
 		ADC::LocalHub::User* target = lookupUser(ADC::SID::fromString(cmd->getTargetID()));
-		if (target && target->state == State_Normal)
+		if (target && target->state == State_Normal) {
+			/* The time is the hub's to say, and of these it says none. */
+			while (cmd->haveArgument("TS", 2, 1)) cmd->removeArgument("TS", 2, 1);
 			send(cmd, target);
+		}
 		return;
 	}
 
