@@ -4,6 +4,9 @@
  */
 
 
+#include <algorithm>
+#include <string>
+#include <string_view>
 #include <string.h>
 #include "quickdc.h"
 #include "api/core.h"
@@ -172,6 +175,40 @@ bool ADC::LocalHub::SrvUptime::invoke(Command* cmd) {
 
 #define MAX_MOTD_LEN 64 * 1024
 
+namespace {
+
+/* What 'text' takes on a line, where a space, a line break and a backslash are two bytes each. */
+size_t escapedSize(std::string_view text)
+{
+	return text.size() + static_cast<size_t>(std::count_if(text.begin(), text.end(),
+		[](char c) { return c == ' ' || c == '\n' || c == '\\'; }));
+}
+
+/* The most of one line of chat that is shown again, in bytes. */
+constexpr size_t MAX_SHOWN = 1000;
+
+/*
+ * A line of chat for a list of them. Its own line breaks are indented, or what follows
+ * one could be made to look like the next line and somebody else's.
+ */
+std::string shown(std::string text)
+{
+	if (text.size() > MAX_SHOWN) {
+		size_t end = MAX_SHOWN;
+		while (end && (static_cast<unsigned char>(text[end]) & 0xc0) == 0x80) end--;
+		text = text.substr(0, end) + "...";
+	}
+
+	std::string out;
+	for (const char c : text) {
+		out += c;
+		if (c == '\n') out += "        ";
+	}
+	return out;
+}
+
+}
+
 /* Read on every request rather than cached: two hubs in one process have two files. */
 bool ADC::LocalHub::SrvMotd::invoke(Command* cmd) {
 	ADC::LocalHub::User* user  = hub->lookupUser(cmd->getSocket());
@@ -194,6 +231,11 @@ bool ADC::LocalHub::SrvMotd::invoke(Command* cmd) {
 	if (ret <= 0) return false;
 	text.resize(static_cast<size_t>(ret));
 
+	if (escapedSize(text) > MAX_RELAYED_LINE) {
+		QERR("The message of the day is longer than a client will read; not sending it");
+		return false;
+	}
+
 	ADC::Command* msg = new ADC::Command(FOURCC('I','M','S','G'));
 	msg->addArgument(text.c_str());
 	hub->send(msg, user);
@@ -204,42 +246,38 @@ bool ADC::LocalHub::SrvMotd::invoke(Command* cmd) {
 bool ADC::LocalHub::SrvHistory::invoke(Command* cmd) {
 	ADC::Command* msg = new ADC::Command(FOURCC('I','M','S','G'));
 	
-	Samurai::IO::Buffer buffer;
-	if (hub->history.size() == 0) {
-		buffer.append("*** No messages");
-	} else {
-		buffer.append("*** Showing the ");
-		buffer.append(static_cast<int>(hub->history.size()));
-		buffer.append(" most recent message"); 
-		if (hub->history.size() > 1) buffer.append('s');
-		buffer.append(":\n");
-	
-		for (const ADC::LocalHub::Hub::HistoryLine& said : hub->history) {
-			const time_t when = static_cast<time_t>(said.time);
-			char at[8] = { 0, };
-			struct tm local;
-#ifdef _WIN32
-			localtime_s(&local, &when);
-#else
-			localtime_r(&when, &local);
-#endif
-			strftime(at, sizeof(at), "%H:%M", &local);
+	/* The newest that fit in one message, oldest first. */
+	std::string text;
+	size_t count = 0;
+	size_t taken = 0;
 
-			const std::string line = said.action
-				? "[" + std::string(at) + "] * " + said.nick + " " + said.text
-				: "[" + std::string(at) + "] <" + said.nick + "> " + said.text;
-			buffer.append(line.c_str());
-			buffer.append('\n');
-		}
+	for (auto said = hub->history.rbegin(); said != hub->history.rend(); ++said) {
+		const time_t when = static_cast<time_t>(said->time);
+		char at[8] = { 0, };
+		struct tm local;
+#ifdef _WIN32
+		localtime_s(&local, &when);
+#else
+		localtime_r(&when, &local);
+#endif
+		strftime(at, sizeof(at), "%H:%M", &local);
+
+		const std::string line = "[" + std::string(at) + "] "
+			+ (said->action ? "* " + said->nick + " " : "<" + said->nick + "> ") + shown(said->text) + "\n";
+
+		taken += escapedSize(line);
+		if (taken > MAX_RELAYED_LINE) break;
+
+		text.insert(0, line);
+		count++;
 	}
-	
-	char* tbuf = new char[buffer.size()+1];
-	buffer.pop(tbuf, buffer.size());
-	tbuf[buffer.size()] = 0;
-	msg->addArgument(tbuf);
+
+	text.insert(0, count ? "*** Showing the " + std::to_string(count) + " most recent message"
+	                       + (count > 1 ? "s" : "") + ":\n"
+	                     : std::string("*** No messages"));
+	msg->addArgument(text.c_str());
 	ADC::LocalHub::User* user  = hub->lookupUser(cmd->getSocket());
 	hub->send(msg, user);
-	delete[] tbuf;
 	return true;
 }
 

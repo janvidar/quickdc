@@ -2566,6 +2566,64 @@ static void settle(Client& client)
 	while (client.nextLine(line, 20)) { }
 }
 
+/* Every client hangs up on a line that is too long, so the hub must not make one by adding to it. */
+EXO_TEST(adchub_a_line_with_no_room_for_the_hubs_own_fields_is_refused,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+
+	Client alice, bob;
+	EXO_ASSERT(alice.connect(s.port()));
+	EXO_ASSERT(alice.login(makeIdentity(80), "alice"));
+	EXO_ASSERT(bob.connect(s.port()));
+	EXO_ASSERT(bob.login(makeIdentity(81), "bob"));
+
+	std::string line;
+	alice.send("BMSG " + alice.sid + " " + std::string(QuickDC::MAX_COMMAND_LINE - 12, 'x'));
+	EXO_ASSERT(alice.waitFor("ISTA", line));
+	EXO_ASSERT(line.compare(0, 8, "ISTA 140") == 0);
+
+	alice.send("BMSG " + alice.sid + " " + std::string(ADC::LocalHub::MAX_RELAYED_LINE - 12, 'y'));
+	EXO_ASSERT(bob.waitFor("BMSG", line));
+	EXO_ASSERT(line.find("yyy") != std::string::npos);
+	EXO_ASSERT(s.hub.history.size() == 1);
+
+	Client carol;
+	EXO_ASSERT(carol.connect(s.port()));
+	EXO_ASSERT(carol.login(makeIdentity(82), "carol", 0, "HSUP ADBASE ADTIGR ADHIS0"));
+	EXO_ASSERT(carol.waitFor("IHIS", line));
+
+	EXO_ASSERT(longestLine(bob) <= QuickDC::MAX_COMMAND_LINE);
+	EXO_ASSERT(longestLine(carol) <= QuickDC::MAX_COMMAND_LINE);
+	return 1;
+});
+
+EXO_TEST(adchub_the_history_shown_fits_a_line_and_nobody_can_forge_one_in_it,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+
+	Client alice;
+	EXO_ASSERT(alice.connect(s.port()));
+	EXO_ASSERT(alice.login(makeIdentity(83), "alice"));
+
+	for (int n = 0; n < 30; n++)
+		alice.send("BMSG " + alice.sid + " " + std::string(1500, 'z'));
+	alice.send("BMSG " + alice.sid + " hello\\n[12:00]\\s<admin>\\sforged");
+	EXO_ASSERT(pump([&] { return s.hub.history.size() == 31; }));
+
+	std::string line;
+	alice.send("HMSG +history");
+	EXO_ASSERT(alice.waitFor("IMSG", line));
+	while (line.find("***\\sShowing") == std::string::npos) EXO_ASSERT(alice.waitFor("IMSG", line));
+
+	EXO_ASSERT(line.size() <= QuickDC::MAX_COMMAND_LINE);
+	EXO_ASSERT(line.find("hello") != std::string::npos);
+	EXO_ASSERT(line.find("\\n[12:00]\\s<admin>\\sforged") == std::string::npos);
+	EXO_ASSERT(line.find("[12:00]\\s<admin>\\sforged") != std::string::npos);
+	return 1;
+});
+
 /* Everybody who logs in is sent it, so it does not grow a field at a time past what they can read. */
 EXO_TEST(adchub_an_inf_does_not_grow_without_end,
 {

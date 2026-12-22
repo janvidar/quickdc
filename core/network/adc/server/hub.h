@@ -22,6 +22,7 @@
 
 namespace QuickDC { class Preferences; }
 #include "network/clientsession.h"
+#include "network/commandproxy.h"
 #include <samurai/io/net/socketevent.h>
 #include <samurai/timer.h>
 
@@ -67,6 +68,13 @@ namespace LocalHub {
 	 * needs an end to it.
 	 */
 	inline constexpr time_t HUB_LINGER_TIMEOUT = 30;
+
+	/**
+	 * The longest line of a user's that the hub will add fields of its own to, or put
+	 * into one of its own. Clients hang up on a line past MAX_COMMAND_LINE, so the rest
+	 * is for a timestamp and, in a replay, the nickname and CID with it.
+	 */
+	inline constexpr size_t MAX_RELAYED_LINE = QuickDC::MAX_COMMAND_LINE - 1024;
 
 	/** A SID is 20 bits, which is what SID::toString() renders and nothing more. */
 	inline constexpr sid_t SID_MASK = 0xFFFFF;
@@ -383,6 +391,15 @@ namespace LocalHub {
 			
 			/** Ask for the password of the account 'user' logs in as. */
 			void askPassword(User* user);
+
+			/** Refuse a line there is no room to add to; see MAX_RELAYED_LINE. */
+			bool tooLongToRelay(ADC::Command* cmd, User* user);
+
+			/** The rights 'user' has, or will have once it has given its password. */
+			Credentials rankOf(const User* user) const;
+
+			/** Disconnect whoever logged in with the account of 'nick', which is no longer what it was. */
+			void endSessionsOf(const std::string& nick);
 
 			/** Let a user whose INF has been taken in, and who is who it says, onto the hub. */
 			void admit(User* user);

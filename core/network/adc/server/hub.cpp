@@ -505,6 +505,16 @@ void ADC::LocalHub::Hub::onRES(ADC::Command* cmd) {
 	}
 }
 
+bool ADC::LocalHub::Hub::tooLongToRelay(ADC::Command* cmd, ADC::LocalHub::User* user) {
+	if (strlen(cmd->getRawCommand()) <= MAX_RELAYED_LINE) return false;
+
+	ADC::Command* sta = new ADC::Command(FOURCC('I','S','T','A'));
+	sta->addArgument("140");
+	sta->addArgument("Your message is too long");
+	send(sta, user);
+	return true;
+}
+
 void ADC::LocalHub::Hub::onMSG(ADC::Command* cmd) {
 	CHECK_SID_OK();
 	
@@ -531,6 +541,8 @@ void ADC::LocalHub::Hub::onMSG(ADC::Command* cmd) {
 
 	/* Said to the hub alone, which has nothing to answer it with. */
 	if (cmd->isCommandHub()) return;
+
+	if (tooLongToRelay(cmd, user)) return;
 
 	/*
 	 * Stamped with the time the hub relayed it, which HIS0 asks of every
