@@ -1047,3 +1047,71 @@ EXO_TEST(clientsession_the_right_token_spends_the_clearance,
 		0, 0, PEER_CID, "realjob"));
 	return 1;
 });
+
+/* A code is three digits; anything else ends nothing. */
+EXO_TEST(clientsession_a_status_code_that_is_not_one_is_ignored,
+{
+	Session s("job1");
+	if (!s.ready) EXO_SKIP(CANNOT_CONNECT);
+	EXO_ASSERT(s.handshake());
+	s.say("CINF ID" PEER_CID);
+
+	for (const char* line : { "CSTA  x", "CSTA 2 x", "CSTA 2x1 x", "CSTA 2510 x", "CSTA" })
+		s.say(line);
+	EXO_ASSERT(!s.peer.hungUp);
+
+	s.say("CSTA 200 x");
+	EXO_ASSERT(pump([&] { return s.peer.hungUp; }));
+	return 1;
+});
+
+/* A list and its leaves have no chunk to be held to, so they are held to what they can be. */
+EXO_TEST(clientsession_a_list_or_leaves_too_long_to_be_one_are_refused,
+{
+	QuickDC::QueueManager* queue = core->queue;
+	QuickDC::FilelistRequest* list = queue->requestFilelist("adc://127.0.0.1:1511", PEER_CID);
+	EXO_ASSERT(list != 0);
+	const std::string token = queue->createRequest(list);
+
+	bool asked = false, refused = false;
+	{
+		Session s(token.c_str());
+		if (!s.ready) EXO_SKIP(CANNOT_CONNECT);
+		std::string line;
+		if (s.handshake())
+		{
+			s.say("CINF ID" PEER_CID);
+			asked = s.peer.expect("CGET ", line);
+			s.say("CSND file files.xml.bz2 0 99999999999");
+			refused = pump([&] { return s.peer.hungUp; });
+		}
+	}
+	queue->removeFilelistRequest(list);
+	EXO_ASSERT(asked);
+	EXO_ASSERT(refused);
+
+	const std::string tth(39, 'A');
+	QuickDC::QueueFile* file = queue->add(scratch("leaves.bin").c_str(), tth.c_str(), 3000);
+	EXO_ASSERT(file != 0);
+	if (!file) return 0;
+	QuickDC::FileSource* source = new QuickDC::FileSource("adc://127.0.0.1:1511", PEER_CID, "x");
+	file->addSource(source);
+	const std::string job = queue->createRequest(file, source);
+	asked = refused = false;
+	{
+		Session s(job.c_str());
+		std::string line;
+		if (s.ready && s.handshake())
+		{
+			s.say("CINF ID" PEER_CID);
+			asked = s.peer.expect("CGET tthl ", line);
+			/* Three blocks of 1024 make three leaves of 24. */
+			s.say("CSND tthl TTH/" + tth + " 0 96");
+			refused = pump([&] { return s.peer.hungUp; });
+		}
+	}
+	queue->remove(file);
+	EXO_ASSERT(asked);
+	EXO_ASSERT(refused);
+	return 1;
+});

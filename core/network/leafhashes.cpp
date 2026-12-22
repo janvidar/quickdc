@@ -11,6 +11,7 @@
 #include <samurai/crypto/digest/tiger.h>
 #include <samurai/crypto/digest/merkletree.h>
 
+#include <algorithm>
 #include <string.h>
 #include <string_view>
 
@@ -45,6 +46,12 @@ static uint64_t leaf_size_for(uint64_t fileSize, size_t leafCount)
 		if (needed <= 1) break;
 	}
 	return 0;
+}
+
+uint64_t QuickDC::LeafHashes::mostBytesFor(uint64_t fileSize)
+{
+	const uint64_t blocks = fileSize / TTH_MIN_LEAF_SIZE + (fileSize % TTH_MIN_LEAF_SIZE || !fileSize ? 1 : 0);
+	return std::min<uint64_t>(blocks * Samurai::Crypto::Digest::Tiger().size(), QUICKDC_LEAVES_MAX);
 }
 
 bool QuickDC::LeafHashes::load(const char* tth, uint64_t fileSize_, const char* data, size_t length)

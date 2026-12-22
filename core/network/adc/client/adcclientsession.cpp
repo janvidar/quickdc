@@ -509,8 +509,14 @@ void ADC::ClientSession::onSTA(const char* code, const char* message)
 	QDBG("The peer says '%s' (%s)", message ? message : "", code ? code : "");
 	(void) message;
 
+	if (!code || strlen(code) != 3 || strspn(code, "0123456789") != 3)
+	{
+		QDBG("Ignoring a status whose code is not three digits");
+		return;
+	}
+
 	/* Severity 0 is informational and says nothing about our request. */
-	if (!code || code[0] == '0') return;
+	if (code[0] == '0') return;
 
 	/* A refused tthl costs the download only its leaves; the root still checks the whole file. */
 	if (code[0] == '1' && fetchingLeaves && download_approved && !transfer)
@@ -1002,6 +1008,23 @@ void ADC::ClientSession::onSND(const char* filename, uint32_t type, uint64_t off
 	if (length <= 0)
 	{
 		QERR("The peer offered a nonsensical length (%d)", static_cast<int>(length));
+		queue->onRequestFailed(token.c_str());
+		socket->disconnect();
+		return;
+	}
+
+	/* Neither has a chunk to be held to, so what it may be at most is. */
+	uint64_t most = UINT64_MAX;
+	if (request->getKind() == QuickDC::PendingRequest::KindFilelist)
+		most = std::string_view(filename ? filename : "").ends_with(".bz2")
+			? QUICKDC_FILELIST_MAX_PACKED : QUICKDC_FILELIST_MAX_PLAIN;
+	else if (type == FOURCC('t','t','h','l') && request->getFile())
+		most = QuickDC::LeafHashes::mostBytesFor(request->getFile()->getSize());
+
+	if (static_cast<uint64_t>(length) > most)
+	{
+		QERR("The peer offered %llu bytes where there can be no more than %llu",
+			static_cast<unsigned long long>(length), static_cast<unsigned long long>(most));
 		queue->onRequestFailed(token.c_str());
 		socket->disconnect();
 		return;

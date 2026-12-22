@@ -10,6 +10,9 @@
 #include <stdlib.h>
 #include <vector>
 
+/** More than this in leaves is refused. */
+#define QUICKDC_LEAVES_MAX (64*1024*1024)
+
 namespace Samurai {
 	namespace IO {
 		class File;
@@ -29,6 +32,9 @@ class LeafHashes {
 	public:
 		LeafHashes();
 		virtual ~LeafHashes();
+
+		/** What the leaves of a file this large can come to in bytes, one for every 1024 of its own. */
+		static uint64_t mostBytesFor(uint64_t fileSize);
 
 		/**
 		 * Take on leaf data received from a peer.
