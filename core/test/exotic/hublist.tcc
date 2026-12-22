@@ -654,6 +654,20 @@ EXO_TEST(hublist_a_u_byte_bzip2_bomb_is_refused,
 	return 1;
 });
 
+/* Unpacking to more than may be downloaded is what packing is for. */
+EXO_TEST(hublist_a_list_unpacking_past_the_download_limit_is_read,
+{
+		size_t count = 0;
+		const std::string body = bulkHublist(QUICKDC_HUBLIST_MAX_DOWNLOAD + 1024 * 1024, count);
+		EXO_ASSERT(count < QUICKDC_HUBLIST_MAX_HUBS);
+
+		Fetch f(reply(200, "OK", compress(body)));
+		EXO_ASSERT(f.ok());
+		EXO_ASSERT(f.hubs().size() == count);
+
+	return 1;
+});
+
 /*
 	 * A stream that stops in the middle. Whatever came out of it before it did
 	 * is thrown away rather than parsed: a hublist cut off after its first few

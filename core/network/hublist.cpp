@@ -341,13 +341,13 @@ bool QuickDC::HubList::parse(std::string_view served, std::vector<HubListEntry>&
 		HubListHandler handler(hubs);
 
 		/*
-		 * The download cap is what bounds the document, so the reader's own size
+		 * What it may unpack to is what bounds the document, so the reader's own size
 		 * limit is raised to it rather than left at a default meant for a device
 		 * description. The rest are what a hublist plausibly is: a flat list of
 		 * hubs, so shallow, with as many entries as the cap can hold.
 		 */
 		Samurai::IO::XmlReader::Limits limits;
-		limits.maxDocumentSize = QUICKDC_HUBLIST_MAX_DOWNLOAD;
+		limits.maxDocumentSize = QUICKDC_HUBLIST_MAX_PLAIN;
 		limits.maxDepth        = 16;
 		limits.maxElements     = QUICKDC_HUBLIST_MAX_HUBS + 16;
 		limits.maxAttributes   = 64;
