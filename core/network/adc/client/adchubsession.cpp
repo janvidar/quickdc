@@ -2049,6 +2049,21 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 		}
 
 		/*
+		 * A DSTA is another user talking and the hub only carries it, so it cannot say
+		 * how we stand with the hub: acting on one let anybody there have the saved
+		 * password forgotten and reconnecting given up. What a peer does have a say in
+		 * is the connection we asked it for, which is these two.
+		 */
+		const bool fromHub = cmd->getFourcc() == FOURCC('I','S','T','A');
+		const int32_t status = Samurai::Util::Convert::to_int32(&code[1]);
+
+		if (!fromHub && status != ADC_CODE_PROTOCOL_UNSUPPORTED && status != ADC_CODE_PROTOCOL_CONNECT_ERROR)
+		{
+			QDBG("Ignoring status %s from another user", code);
+			return;
+		}
+
+		/*
 		 * A refusal of something this client said about a board, told apart from
 		 * every other status by 'FC' and passed on whole.
 		 *
@@ -2074,7 +2089,7 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 		 * dropping that one would leave a submission pending for ever with nothing
 		 * to explain it.
 		 */
-		if (code[0] == '1' && cmd->getFourcc() == FOURCC('I','S','T','A'))
+		if (code[0] == '1' && fromHub)
 		{
 			/*
 			 * Looked for past the two positional arguments, not from the start of
@@ -2115,7 +2130,7 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 		 * lines after it without a word. Recoverable only, and from the hub only - a
 		 * fatal one ends the session and is reported as that.
 		 */
-		const bool refusal = code[0] == '1' && cmd->getFourcc() == FOURCC('I','S','T','A');
+		const bool refusal = code[0] == '1' && fromHub;
 		const auto reportRefusal = [&]() {
 			if (!refusal) return;
 			const char* command = cmd->getArgument("FC", 2, 2);
@@ -2123,7 +2138,7 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 				mesg ? mesg : "", command ? command : "");
 		};
 
-		switch (Samurai::Util::Convert::to_int32(&code[1]))
+		switch (status)
 		{
 			case ADC_STATUS_DOMAIN_GENERIC: // Ignored
 				return;
@@ -2262,7 +2277,6 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 				 * Worth more than a peer's report, and treated so: see
 				 * Reachability::connectionCheckFailed().
 				 */
-				const bool fromHub = cmd->getFourcc() == FOURCC('I','S','T','A');
 				if (fromHub && !(job && *job))
 				{
 					QERR("The hub could not connect to the port we published: %s",
@@ -2330,18 +2344,11 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 			 * instead. That is the address peers will be told to connect to, so
 			 * it is the one to use: taken, and the INF sent again so the hub has
 			 * something it will accept.
-			 *
-			 * Only from the hub, and only for us - a 'D' status is another client
-			 * talking, and no other client is in a position to say where we are.
 			 */
 			case ADC_CODE_PROTOCOL_IP_INF_ERROR: /* Specify: 'IP' (ip address). Context: INF */
 			{
-				/* ISTA is the hub speaking; DSTA is another client, and no other
-				   client is in a position to say where we are. */
-				const bool fromHub = cmd->getFourcc() == FOURCC('I','S','T','A');
-
 				const char* seen = cmd->getArgument("IP", 2);
-				if (!fromHub || !seen || !*seen)
+				if (!seen || !*seen)
 				{
 					QERR("Told our IP address is wrong, with no address to use");
 					break;

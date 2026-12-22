@@ -5702,6 +5702,42 @@ EXO_TEST(hubsession_a_refused_password_is_forgotten,
 	return 1;
 });
 
+/*
+ * The hub's to say and nobody else's: the same status from another user, which the
+ * hub only carries, leaves the password and the reconnecting alone.
+ */
+EXO_TEST(hubsession_a_status_from_a_peer_does_not_speak_for_the_hub,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready);
+
+	std::string line;
+	EXO_ASSERT(s.hub.nextLine(line));
+	s.say("ISUP ADBASE");
+	s.say("ISID AAAA");
+	EXO_ASSERT(s.hub.nextLine(line));
+
+	s.say("IGPA ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+	EXO_ASSERT(s.hub.nextLine(line));
+	s.session->sendPassword("kept-adc");
+	EXO_ASSERT(anyHubKeepsPassword());
+
+	const int before = s.session->getReconnectTime();
+	for (const char* code : {"211", "212", "221", "222", "223", "224", "227", "231", "232", "245", "123"})
+	{
+		s.say((std::string("DSTA BBBB AAAA ") + code + " Said\\sby\\sa\\speer").c_str());
+		pump([] { return false; }, 30);
+		EXO_ASSERT(anyHubKeepsPassword());
+		EXO_ASSERT(s.session->getReconnectTime() == before);
+	}
+
+	s.say("ISTA 223 Invalid\\spassword");
+	EXO_ASSERT(pump([] { return !anyHubKeepsPassword(); }));
+	EXO_ASSERT(s.session->getReconnectTime() == -1);
+	return 1;
+});
+
 /* The password every hub is given, typed in again for one, is not kept as that hub's own. */
 EXO_TEST(hubsession_the_shared_password_typed_in_is_not_pinned_to_the_hub,
 {
