@@ -205,3 +205,7 @@ quickdc_harden(quickdc)
 if(QUICKDC_BUILD_TESTS)
     add_subdirectory(test)
 endif()
+
+if(QUICKDC_FUZZ)
+    add_subdirectory(test/fuzz)
+endif()

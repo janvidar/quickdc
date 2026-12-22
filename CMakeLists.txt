@@ -60,6 +60,16 @@ endif()
 option(QUICKDC_SANITIZE
     "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
+option(QUICKDC_FUZZ
+    "Build the fuzzers, target 'fuzzers' (needs Clang and QUICKDC_SANITIZE)" OFF)
+if(QUICKDC_FUZZ)
+    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR NOT QUICKDC_SANITIZE)
+        message(FATAL_ERROR "QUICKDC_FUZZ needs Clang and QUICKDC_SANITIZE=ON.")
+    endif()
+    # Everything reports what it reaches, the libraries added below included.
+    add_compile_options(-O1 -fsanitize=fuzzer-no-link)
+endif()
+
 # Defines quickdc_harden(), and probes what this toolchain supports. Included
 # here rather than in core/ so that the probe results are reported once and the
 # test targets can use the same function.
