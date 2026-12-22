@@ -1298,6 +1298,22 @@ EXO_TEST(bbs_client_a_generic_hub_refusal_is_reported_in_the_hubs_words,
 	return 1;
 });
 
+/* A status that means nothing more to us is still said, in the hub's words, whatever it is. */
+EXO_TEST(bbs_client_the_words_of_every_status_are_passed_on,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready);
+	EXO_ASSERT(s.login());
+
+	const std::vector<int> codes = {100, 130, 140, 143, 144, 145, 199, 230, 240, 299};
+	for (const int code : codes) s.say("ISTA " + std::to_string(code) + " Words FBNI");
+	EXO_ASSERT(s.heard([&] { return s.listener.hubRefusals.size() == codes.size(); }));
+	for (size_t n = 0; n < codes.size(); n++)
+		EXO_ASSERT(s.listener.hubRefusals[n].code == codes[n] % 100 && s.listener.hubRefusals[n].message == "Words");
+	return 1;
+});
+
 /*
  * And what a refusal will not be believed about.
  *

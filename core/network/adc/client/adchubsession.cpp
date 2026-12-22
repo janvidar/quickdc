@@ -2054,7 +2054,9 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 			case '2': // Fatal
 				break;
 			case '0':
-				// Informal messages -- We don't care about those!
+				/* Nothing went wrong: what the hub says is all there is to it. */
+				if (*mesg && cmd->getFourcc() == FOURCC('I','S','T','A'))
+					listener->EventHubMessage(hubname.c_str(), mesg, false, false, 0);
 				return;
 			default:
 				QERR("Invalid status code: %s (unknown severity, expected 0-2)", code);
@@ -2113,7 +2115,7 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 			 */
 			const char* context = cmd->getArgument("FC", 2, 2);
 
-			if (context && (!strcmp(context, "BBL") || !strcmp(context, "BBP")))
+			if (context && (!strcmp(context, "BBL") || !strcmp(context, "BBP") || !strcmp(context, ADC_EXT_BULLETIN)))
 			{
 				const char* board = cmd->getArgument("BD", 2, 2);
 				const char* tth = cmd->getArgument("TR", 2, 2);
@@ -2140,12 +2142,11 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 		/*
 		 * The hub's own words for a refusal that means nothing more specific here, so a
 		 * user hears them: uhub says "chatting too fast" this way, once, and drops the
-		 * lines after it without a word. Recoverable only, and from the hub only - a
-		 * fatal one ends the session and is reported as that.
+		 * lines after it without a word. Fatal ones too, since the words are all that
+		 * says why the session ended. From the hub only.
 		 */
-		const bool refusal = code[0] == '1' && fromHub;
 		const auto reportRefusal = [&]() {
-			if (!refusal) return;
+			if (!fromHub) return;
 			const char* command = cmd->getArgument("FC", 2, 2);
 			listener->EventHubRefused(Samurai::Util::Convert::to_int32(&code[1]),
 				mesg, command ? command : "");
@@ -2153,8 +2154,9 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 
 		switch (status)
 		{
-			case ADC_STATUS_DOMAIN_GENERIC: // Ignored
-				return;
+			case ADC_STATUS_DOMAIN_GENERIC:
+				reportRefusal();
+				break;
 
 			case ADC_CODE_HUB_ERROR:
 				QERR("Generic hub error: '%s'", mesg);
@@ -2219,11 +2221,13 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 
 			case ADC_CODE_ACCESS_PID_ERROR:
 				QERR("Invalid PID supplied");
+				reportRefusal();
 				reconnect_time = -1;
 				break;
 
 			case ADC_CODE_SECURITY_GENERIC:
 				QERR("Disconnected from hub: '%s'", mesg);
+				reportRefusal();
 				break;
 
 			case ADC_CODE_SECURITY_BAN_PERM:
@@ -2255,6 +2259,7 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 			}
 			case ADC_CODE_PROTOCOL_ERROR:
 				QERR("Protocol error");
+				reportRefusal();
 				break;
 
 			case ADC_CODE_PROTOCOL_UNSUPPORTED: /* Specify: 'TO' (token), 'PR' (protocol). Context CTM/RCM */
@@ -2340,20 +2345,21 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 				break;
 			}
 
-			case ADC_CODE_PROTOCOL_FLAG_REQUIRED: /* Specify: 'FL' (flag). Context: INF */
-				/* Should not occur */
-				QERR("INF flag missing");
+			case ADC_CODE_PROTOCOL_FLAG_REQUIRED: /* Specify: 'FM' or 'FB' (field). Context: INF */
+				QERR("An INF field is missing or invalid");
+				reportRefusal();
 				break;
 
 			case ADC_CODE_PROTOCOL_STATE_INVALID: /* Specify: 'FC' (fourcc). */
 				/* Should not occur. */
 				QERR("State invalid");
+				reportRefusal();
 				break;
 
-			case ADC_CODE_PROTOCOL_FEATURE_ERROR: /* Specify: 'FC' (fourcc). Context: All feature casts */
-				/* Should not occur. */
+			case ADC_CODE_PROTOCOL_FEATURE_ERROR: /* Specify: 'FC' (the feature). */
 				QERR("Feature invalid/missing");
-				reconnect_time = -1;
+				reportRefusal();
+				if (code[0] == '2') reconnect_time = -1;
 				break;
 
 
@@ -2363,10 +2369,23 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 			 * it is the one to use: taken, and the INF sent again so the hub has
 			 * something it will accept.
 			 */
-			case ADC_CODE_PROTOCOL_IP_INF_ERROR: /* Specify: 'IP' (ip address). Context: INF */
+			case ADC_CODE_PROTOCOL_IP_INF_ERROR: /* Specify: 'I4' or 'I6' (ip address). Context: INF */
 			{
-				const char* seen = cmd->getArgument("IP", 2);
-				if (!seen || !*seen)
+				if (!fromHub) break;
+
+				const char* seen6 = cmd->getArgument("I6", 2, 2);
+				if (seen6 && strchr(seen6, ':') && QuickDC::addressScope(seen6) != QuickDC::AddressScope::None)
+				{
+					if (observedAddress6 == seen6) break;
+
+					QERR("The hub sees us at %s, not at the IPv6 address we claimed", seen6);
+					observedAddress6 = seen6;
+					getCore().hubs->requestClientInfoUpdate();
+					break;
+				}
+
+				const char* seen = cmd->getArgument("I4", 2, 2);
+				if (!seen || strchr(seen, ':') || QuickDC::addressScope(seen) == QuickDC::AddressScope::None)
 				{
 					QERR("Told our IP address is wrong, with no address to use");
 					break;
@@ -2698,6 +2717,7 @@ std::string ADC::HubSession::publishedIPv6() const
 
 	const QuickDC::PeerEndpoint endpoint6 = ownEndpoint6();
 	if (endpoint6.active) return endpoint6.address;
+	if (!observedAddress6.empty()) return observedAddress6;
 
 	std::string address = QuickDC::lastDropVerdict(getCore(), true).publicAddress;
 	if (address.empty()) address = globalIPv6Of(socket.get());

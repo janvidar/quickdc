@@ -3394,7 +3394,7 @@ EXO_TEST(hubsession_a_passive_client_publishes_the_address_the_hub_reported,
 	EXO_ASSERT(s.login());
 
 	/* The hub refusing what we claimed and saying what it sees instead. */
-	s.say("ISTA 146 Invalid\\sIP IP198.51.100.9");
+	s.say("ISTA 146 Invalid\\sIP I4198.51.100.9");
 	pump([] { return false; }, 200);
 
 	std::string inf;
@@ -5084,6 +5084,92 @@ EXO_TEST(hubsession_a_session_remembers_that_it_logged_in,
 	s.session->disconnect();
 	EXO_ASSERT(!s.session->isLoggedIn());
 	EXO_ASSERT(s.session->wasEstablished());
+	return 1;
+});
+
+struct SessionOf : QuickDC::Hub
+{
+	static QuickDC::HubSession* hub(const QuickDC::Hub& of) { return of.*&SessionOf::session; }
+};
+
+/* What a session keeps to itself. */
+struct Inside : ADC::HubSession
+{
+	static auto level(const ADC::HubSession& of) { return of.*&Inside::access; }
+	static const std::string& seen(const ADC::HubSession& of) { return of.*&Inside::observedAddress; }
+	static const std::string& seen6(const ADC::HubSession& of) { return of.*&Inside::observedAddress6; }
+};
+
+/*
+ * Our own INF is the last of them, so another user's does not say that we are in,
+ * and as what is known only then: asked for a password, or an operator by its CT.
+ */
+EXO_TEST(hubsession_only_our_own_inf_logs_us_in_and_says_as_what,
+{
+	using QuickDC::HubSession;
+	const struct { bool password; const char* type; int access; } cases[] = {
+		{false, "", HubSession::AccessNormal},
+		{true, " CT2", HubSession::AccessRegistered},
+		{true, " CT4", HubSession::AccessOperator},
+		{false, " CT4", HubSession::AccessOperator},
+	};
+	for (const auto& one : cases)
+	{
+		Session s;
+		if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+		EXO_ASSERT(s.ready);
+		std::string line;
+		EXO_ASSERT(s.hub.nextLine(line));
+		s.say("ISUP ADBASE ADTIGR");
+		s.say("ISID AAAA");
+		EXO_ASSERT(s.hub.nextLine(line) && line.compare(0, 4, "BINF") == 0);
+		if (one.password) s.say("IGPA MFRGGZDFMZTWQ2LKMFRGGZDFMZTWQ2LKMFRGGZA");
+
+		s.say("BINF BBBB NIalice");
+		EXO_ASSERT(!s.session->isLoggedIn() && s.listener.loggedIn == 0);
+		EXO_ASSERT(s.listener.joined.size() == 1);
+
+		s.say(line + one.type);
+		EXO_ASSERT(s.session->isLoggedIn() && s.listener.loggedIn == 1);
+		EXO_ASSERT(static_cast<int>(Inside::level(*s.session)) == one.access);
+
+		/* Made an operator later on. */
+		s.say("BINF AAAA CT4");
+		EXO_ASSERT(Inside::level(*s.session) == HubSession::AccessOperator && s.listener.loggedIn == 1);
+	}
+	return 1;
+});
+
+/* Connecting again lets go of a session that never came as far as a connection. */
+EXO_TEST(hubsession_connecting_again_leaves_no_session_that_never_connected,
+{
+	Listener listener;
+	Samurai::IO::Net::URL url("adcs://127.0.0.1:1/?kp=SHA256/ABCDEFGH");
+	QuickDC::Hub ui(*core, &listener, &url);
+
+	ui.connect();
+	EXO_ASSERT(listener.netConnected == 0 && !listener.errors.empty());
+	const QuickDC::HubSessionRef first(SessionOf::hub(ui));
+	EXO_ASSERT(first.get());
+
+	ui.connect();
+	EXO_ASSERT(!first.get() && SessionOf::hub(ui));
+	return 1;
+});
+
+/* The address a hub corrects us to is in the field it corrects, and is an address. */
+EXO_TEST(hubsession_a_corrected_address_is_read_from_its_own_field,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready && s.login());
+
+	s.say("ISTA 146 Invalid\\sIP I4not.an.address");
+	EXO_ASSERT(Inside::seen(*s.session).empty());
+	s.say("ISTA 146 Invalid\\sIP I4203.0.113.7");
+	EXO_ASSERT(Inside::seen(*s.session) == "203.0.113.7");
+	s.say("ISTA 146 Invalid\\sIP I62001:db8::7");
+	EXO_ASSERT(Inside::seen6(*s.session) == "2001:db8::7" && Inside::seen(*s.session) == "203.0.113.7");
 	return 1;
 });
 

@@ -522,6 +522,7 @@ class HubSession :
 		 * hub refusing what we claimed and saying what it saw instead.
 		 */
 		std::string observedAddress;
+		std::string observedAddress6;
 
 		/**
 		 * Every INF field this hub has been told, and the value it was told, so

@@ -88,13 +88,11 @@ static std::string peerAddress(const Samurai::IO::Net::Socket* socket)
 		} else if (ip != *actualIP) { \
 			CMD->removeArgument(FIELD, 2); \
 			ADC::Command* x_cmd = new ADC::Command(FOURCC('I','S','T','A')); \
-			/* Severity 1 and ADC_CODE_PROTOCOL_IP_INF_ERROR, which is the code \
-			   that carries 'IP'. This said 145, which is the feature error and \
-			   says to specify 'FC' - and a client reading it as one has been \
-			   told something unrecoverable rather than told its own address. */ \
+			/* Corrected, except by an address that is everybody's own computer. */ \
+			if (!actualIP->isLoopback()) CMD->addArgument(FIELD, actualIP->toString()); \
 			x_cmd->addArgument("146"); \
 			x_cmd->addArgument("Invalid IP"); \
-			x_cmd->addArgument("IP", actualIP->toString()); \
+			x_cmd->addArgument(FIELD, actualIP->toString()); \
 			HUB->send(x_cmd, this); \
 		} \
 	} \
@@ -107,7 +105,7 @@ static std::string peerAddress(const Samurai::IO::Net::Socket* socket)
 				ADC::Command* x_cmd = new ADC::Command(FOURCC('I','S','T','A')); \
 				x_cmd->addArgument("143"); \
 				x_cmd->addArgument("Invalid port"); \
-				x_cmd->addArgument("FL", PORTFIELD); \
+				x_cmd->addArgument("FB", PORTFIELD); \
 				HUB->send(x_cmd, this); \
 			} \
 		} \
@@ -325,17 +323,17 @@ bool ADC::LocalHub::User::setINF(ADC::Command* cmd, ADC::LocalHub::Hub* hub) {
 		
 		// MUST CONTAIN: ID, PD, NI
 		if (!cmd->haveArgument("ID", 2)) {
-			INF_SEND_ERROR(this, hub, "243", "Missing CID", "FL", "ID");
+			INF_SEND_ERROR(this, hub, "243", "Missing CID", "FM", "ID");
 			return false;
 		}
 
 		if (!cmd->haveArgument("PD", 2)) {
-			INF_SEND_ERROR(this, hub, "243", "Missing PID", "FL", "PD");
+			INF_SEND_ERROR(this, hub, "243", "Missing PID", "FM", "PD");
 			return false;
 		}
 
 		if (!cmd->haveArgument("NI", 2)) {
-			INF_SEND_ERROR(this, hub, "243", "Missing nick", "FL", "NI");
+			INF_SEND_ERROR(this, hub, "243", "Missing nick", "FM", "NI");
 			return false;
 		}
 		

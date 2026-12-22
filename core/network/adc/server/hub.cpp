@@ -85,7 +85,7 @@ static_assert(QuickDC::Settings::HubLingerTimeout.fallback == ADC::LocalHub::HUB
 	if (!user->allowCommand()) { \
 		/* One message and out, so answering a flood is not itself amplification. \
 		   Nothing more is read from a kicked connection. */ \
-		expire(user, "212", "Flooding the hub"); \
+		expire(user, "230", "Flooding the hub"); \
 		return; \
 	}
 
@@ -401,7 +401,7 @@ void ADC::LocalHub::Hub::onINF(ADC::Command* cmd) {
 	CHECK_SID_OK();
 
 	if (!user->allowINF(strlen(cmd->getRawCommand()))) {
-		expire(user, "212", "Flooding the hub");
+		expire(user, "230", "Flooding the hub");
 		return;
 	}
 
@@ -650,8 +650,9 @@ void ADC::LocalHub::Hub::onDSC(ADC::Command* cmd) {
 
 		if (ownedBy(target) || rankOf(target) >= user->credentials) {
 			ADC::Command* c_sta = new ADC::Command(FOURCC('I','S','T','A'));
-			c_sta->addArgument("126");
+			c_sta->addArgument("125");
 			c_sta->addArgument("Only somebody ranked above them can do that");
+			c_sta->addArgument("FC", "HDSC");
 			send(c_sta, user);
 			return;
 		}
@@ -670,8 +671,9 @@ void ADC::LocalHub::Hub::onDSC(ADC::Command* cmd) {
 	} else {
 		QHUB("%s: '%s' tried to disconnect another user. Access denied.", ADC::SID::toString(user->sid), user->nick);
 		ADC::Command* c_sta = new ADC::Command(FOURCC('I','S','T','A'));
-		c_sta->addArgument("126");
+		c_sta->addArgument("125");
 		c_sta->addArgument("Access denied");
+		c_sta->addArgument("FC", "HDSC");
 		send(c_sta, user);
 	}
 }
@@ -1209,12 +1211,11 @@ void ADC::LocalHub::Hub::onBBL(ADC::Command* cmd) {
 	if (!hasBoards()) {
 		/*
 		 * This hub never announced the feature, so a client sending BBL is one that
-		 * did not read the answer to its SUP. 45 is the feature error and carries
-		 * FC, which says which command was not available rather than inventing a
-		 * bulletin board condition for a hub that has no bulletin boards.
+		 * did not read the answer to its SUP. 45 is the feature error, whose
+		 * FC is the feature that is missing.
 		 */
 		refuseBulletin(user, ADC_CODE_PROTOCOL_FEATURE_ERROR,
-			"This hub has no bulletin boards", "BBL", 0, 0);
+			"This hub has no bulletin boards", ADC_EXT_BULLETIN, 0, 0);
 		return;
 	}
 
@@ -1411,7 +1412,7 @@ void ADC::LocalHub::Hub::onBBP(ADC::Command* cmd) {
 
 	if (!hasBoards()) {
 		refuseBulletin(user, ADC_CODE_PROTOCOL_FEATURE_ERROR,
-			"This hub has no bulletin boards", "BBP", 0, 0);
+			"This hub has no bulletin boards", ADC_EXT_BULLETIN, 0, 0);
 		return;
 	}
 
@@ -1957,7 +1958,7 @@ void ADC::LocalHub::Hub::send(ADC::Command* cmd, User* user, bool more) {
 		   in turn, and a broadcast nested inside this one would clear
 		   'processing' halfway through it. */
 		for (size_t n = 0; n < overflowed.size(); n++)
-			expire(overflowed[n], "211", "Send queue exceeded");
+			expire(overflowed[n], "210", "Send queue exceeded");
 	}
 
 	/* The caller's command is the hub's now: one that no queue took ends here. */
@@ -2342,7 +2343,7 @@ void ADC::LocalHub::Hub::EventTimeout(Samurai::Timer*) {
 
 		if (user->getIdleTime() < static_cast<time_t>(limit)) continue;
 
-		expire(user, "213", identified ? "Idle too long" : "Took too long to log in");
+		expire(user, "210", identified ? "Idle too long" : "Took too long to log in");
 	}
 }
 

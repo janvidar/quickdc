@@ -42,6 +42,7 @@
 #include <samurai/io/net/serversocket.h>
 #include <samurai/io/net/socket.h>
 #include <samurai/io/net/socketaddress.h>
+#include <samurai/io/net/socketglue.h>
 #include <samurai/io/net/socketmonitor.h>
 #include <samurai/messagehandler.h>
 #include <samurai/timer.h>
@@ -179,6 +180,8 @@ class TestHub : public ADC::LocalHub::Hub
 		TestHub() : ADC::LocalHub::Hub(core->loop(), *core->config, hubHome()) { }
 
 		using ADC::LocalHub::Hub::EventError;
+		using ADC::LocalHub::Hub::expire;
+		using ADC::LocalHub::Hub::closeEveryConnection;
 
 		/* What a hub does at startup, so a case can watch it read a setting. */
 		using ADC::LocalHub::Hub::readConfiguration;
@@ -191,6 +194,7 @@ class Server : public Samurai::IO::Net::ServerSocketEventHandler
 		TestHub hub;
 		std::shared_ptr<Samurai::IO::Net::ServerSocket> server;
 		size_t accepted = 0;
+		std::vector<std::weak_ptr<Samurai::IO::Net::Socket>> sockets;
 		/* Connections as if through the hub's onion address: DCServer::hubDoor(). */
 		bool viaTor = false;
 
@@ -228,6 +232,7 @@ class Server : public Samurai::IO::Net::ServerSocketEventHandler
 			std::shared_ptr<Samurai::IO::Net::Socket> socket) override
 		{
 			accepted++;
+			sockets.push_back(socket);
 			hub.onConnected(socket, viaTor);
 			socket->setEventHandler(&hub);
 		}
@@ -1634,7 +1639,66 @@ EXO_TEST(adchub_a_claimed_address_the_hub_does_not_see_is_answered_with_the_real
 	EXO_ASSERT(alice.waitFor("ISTA", line));
 
 	EXO_ASSERT(line.find("146") != std::string::npos);
-	EXO_ASSERT(line.find("IP127.0.0.1") != std::string::npos);
+	EXO_ASSERT(line.find(" I4127.0.0.1") != std::string::npos);
+	return 1;
+});
+
+/* The code says what kind of refusal, and its flag names what it is about: both are ADC's. */
+EXO_TEST(adchub_a_refusal_has_the_code_and_the_flag_adc_gives_it,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+
+	Client nameless;
+	EXO_ASSERT(nameless.connect(s.port()));
+	nameless.send("HSUP ADBASE ADTIGR");
+	std::string line;
+	EXO_ASSERT(nameless.waitFor("ISID", line));
+	const Identity id = makeIdentity(23);
+	nameless.send("BINF " + line.substr(5, 4) + " ID" + id.cid + " PD" + id.pid);
+	EXO_ASSERT(nameless.waitFor("ISTA", line));
+	EXO_ASSERT(line.compare(0, 8, "ISTA 243") == 0 && line.find(" FMNI") != std::string::npos);
+
+	Client alice;
+	EXO_ASSERT(alice.connect(s.port()));
+	EXO_ASSERT(alice.login(makeIdentity(24), "alice"));
+
+	alice.send("BINF " + alice.sid + " U4700000");
+	EXO_ASSERT(alice.waitFor("ISTA", line));
+	EXO_ASSERT(line.compare(0, 8, "ISTA 143") == 0 && line.find(" FBU4") != std::string::npos);
+
+	alice.send("HDSC " + alice.sid);
+	EXO_ASSERT(alice.waitFor("ISTA", line));
+	EXO_ASSERT(line.compare(0, 8, "ISTA 125") == 0 && line.find(" FCHDSC") != std::string::npos);
+	return 1;
+});
+
+/* A connection that has gone is found out by writing to it, and the user is still being
+   sent to then: they go afterwards, and the others hear of it once. */
+EXO_TEST(adchub_a_user_whose_connection_is_gone_outlives_the_write_that_finds_out,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+
+	Client alice;
+	Client bob;
+	EXO_ASSERT(alice.connect(s.port()) && alice.login(makeIdentity(25), "alice"));
+	EXO_ASSERT(bob.connect(s.port()) && bob.login(makeIdentity(26), "bob"));
+	EXO_ASSERT(s.hub.users.size() == 2);
+
+	::shutdown(s.sockets[0].lock()->getFD(), 2);
+	s.hub.expire(s.hub.users[0], "210", "Idle too long");
+	EXO_ASSERT(s.hub.users.size() == 2);
+
+	EXO_ASSERT(pump([&] { return s.hub.users.size() == 1; }));
+	std::string line;
+	EXO_ASSERT(bob.waitFor("IQUI", line));
+	EXO_ASSERT(!bob.waitFor("IQUI", line, 200));
+
+	/* And the way it was found: a hub closed to everybody, one of whom has gone. */
+	::shutdown(s.sockets[1].lock()->getFD(), 2);
+	s.hub.closeEveryConnection();
+	EXO_ASSERT(pump([&] { return s.hub.users.empty(); }));
 	return 1;
 });
 
@@ -2461,7 +2525,7 @@ EXO_TEST(adchub_an_operator_redirects_and_bans_through_the_hub,
 	/* Not an operator: refused, and nobody goes. */
 	bob.send("HDSC " + carol.sid);
 	EXO_ASSERT(bob.waitFor("ISTA", line));
-	EXO_ASSERT(line.compare(0, 8, "ISTA 126") == 0);
+	EXO_ASSERT(line.compare(0, 8, "ISTA 125") == 0);
 
 	oper.send("HDSC " + carol.sid + " MSelsewhere RDadc://127.0.0.2:4111");
 	EXO_ASSERT(carol.waitFor("IQUI", line));
@@ -2696,7 +2760,7 @@ EXO_TEST(adchub_a_flood_of_infs_is_measured_in_bytes,
 
 	std::string line;
 	EXO_ASSERT(alice.waitFor("ISTA", line));
-	EXO_ASSERT(line.compare(0, 8, "ISTA 212") == 0);
+	EXO_ASSERT(line.compare(0, 8, "ISTA 230") == 0);
 	EXO_ASSERT(pump([&] { return s.hub.users.empty(); }));
 	return 1;
 });
@@ -2751,13 +2815,13 @@ EXO_TEST(adchub_an_operator_cannot_remove_anybody_of_its_own_rank_or_above,
 	{
 		oper.send("HDSC " + target->sid + " TL-1");
 		EXO_ASSERT(oper.waitFor("ISTA", line));
-		EXO_ASSERT(line.compare(0, 8, "ISTA 126") == 0);
+		EXO_ASSERT(line.compare(0, 8, "ISTA 125") == 0);
 	}
 
 	/* An administrator is not above whoever runs the hub. */
 	boss.send("HDSC " + owner.sid + " TL-1");
 	EXO_ASSERT(boss.waitFor("ISTA", line));
-	EXO_ASSERT(line.compare(0, 8, "ISTA 126") == 0);
+	EXO_ASSERT(line.compare(0, 8, "ISTA 125") == 0);
 
 	EXO_ASSERT(s.hub.countLoggedIn() == 4);
 	EXO_ASSERT(s.hub.accessList().banFor(ownerId.cid.c_str(), "owner", "") == 0);

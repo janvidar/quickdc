@@ -572,13 +572,13 @@ EXO_TEST(bbs_hub_a_hub_whose_store_is_unusable_announces_nothing,
 		EXO_ASSERT(!c.sawLine({"IBBD"}));
 
 		/* And the commands are refused rather than acted on, with the feature error
-		   that names the command it applies to. */
+		   that names the feature. */
 		c.send("HBBL BDunusable TS0");
 
 		std::string sta;
 		EXO_ASSERT(c.waitFor("ISTA", sta));
 		EXO_ASSERT(sta.find("145") != std::string::npos);
-		EXO_ASSERT(sta.find("FCBBL") != std::string::npos);
+		EXO_ASSERT(sta.find("FC" ADC_EXT_BULLETIN) != std::string::npos);
 	}
 
 	config->setString("Local hub", "Bulletin directory", bbs);

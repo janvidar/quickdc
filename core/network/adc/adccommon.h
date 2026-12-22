@@ -170,10 +170,10 @@ inline std::string adc_status_code(int severity, int code)
 #define ADC_CODE_PROTOCOL_ERROR         40
 #define ADC_CODE_PROTOCOL_UNSUPPORTED   41 /* Specify: 'TO' (token), 'PR' (protocol). Context CTM/RCM */
 #define ADC_CODE_PROTOCOL_CONNECT_ERROR 42 /* Specify: 'TO' (token), 'PR' (protocol). Context CTM/RCM */
-#define ADC_CODE_PROTOCOL_FLAG_REQUIRED 43 /* Specify: 'FL' (flag). Context: INF */
+#define ADC_CODE_PROTOCOL_FLAG_REQUIRED 43 /* Specify: 'FM' (missing field) or 'FB' (invalid one). Context: INF */
 #define ADC_CODE_PROTOCOL_STATE_INVALID 44 /* Specify: 'FC' (fourcc). */
-#define ADC_CODE_PROTOCOL_FEATURE_ERROR 45 /* Specify: 'FC' (fourcc). Context: All feature casts */
-#define ADC_CODE_PROTOCOL_IP_INF_ERROR  46 /* Specify: 'IP' (ip address). Context: INF */
+#define ADC_CODE_PROTOCOL_FEATURE_ERROR 45 /* Specify: 'FC' (the missing feature). */
+#define ADC_CODE_PROTOCOL_IP_INF_ERROR  46 /* Specify: 'I4' or 'I6' (the right address). Context: INF */
 
 #define ADC_CODE_TRANSFER_ERROR         50
 #define ADC_CODE_TRANSFER_FILE_ERROR    51 /* File not available */
