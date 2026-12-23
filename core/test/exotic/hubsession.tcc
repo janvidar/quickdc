@@ -6042,10 +6042,10 @@ EXO_TEST(hubsession_a_refused_traversal_dials_again_then_gives_up,
 	Traversal t(FakeHub::Tls::None);
 	if (!t.ok) EXO_SKIP("could not set up the loopback session");
 
-	const uint16_t nobody = sparePort();
-	if (!nobody) EXO_SKIP("no spare loopback port");
+	SparePort::Refusing nobody(core->loop());
+	if (!nobody.port()) EXO_SKIP("no spare loopback port");
 
-	t.s.say("DNAT BBBB AAAA ADC/1.0 " + std::to_string(nobody) + " job12");
+	t.s.say("DNAT BBBB AAAA ADC/1.0 " + std::to_string(nobody.port()) + " job12");
 
 	const auto reported = [&] {
 		for (const std::string& e : t.s.listener.errors)
@@ -6069,7 +6069,8 @@ EXO_TEST(hubsession_a_refused_traversal_meets_a_late_peer,
 	s.say("BINF BBBB NIpeer I4127.0.0.1 SS100 SL1 SUADC0,NATT");
 	setRequireEncryption(false);
 
-	const uint16_t later = sparePort();
+	SparePort::Refusing refusing(core->loop());
+	const uint16_t later = refusing.port();
 	if (!later) EXO_SKIP("no spare loopback port");
 
 	s.say("DNAT BBBB AAAA ADC/1.0 " + std::to_string(later) + " job13");
@@ -6077,6 +6078,7 @@ EXO_TEST(hubsession_a_refused_traversal_meets_a_late_peer,
 
 	FakeHub other;
 	Samurai::IO::Net::InetSocketAddress at(later);
+	refusing.release();
 	other.server = Samurai::IO::Net::ServerSocket::create(core->loop(), &other, at);
 	if (!other.server || other.server->getFD() == -1 || !other.server->listen())
 		EXO_SKIP("the spare port was taken");

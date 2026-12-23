@@ -211,12 +211,12 @@ EXO_TEST(onion_the_address_goes_with_the_control_connection,
 EXO_TEST(onion_no_tor_is_said,
 {
 	Samurai::EventLoop loop;
-	const uint16_t nobody = SparePort::paired(loop);
-	if (!nobody) EXO_SKIP("no spare port");
+	SparePort::Refusing nobody(loop);
+	if (!nobody.port()) EXO_SKIP("no spare port");
 
 	Rig rig;
 	QuickDC::OnionService::Wanted wanted;
-	wanted.control = "127.0.0.1:" + std::to_string(nobody);
+	wanted.control = "127.0.0.1:" + std::to_string(nobody.port());
 	wanted.port = 1411;
 	wanted.target = 41411;
 	rig.onion.start(wanted);

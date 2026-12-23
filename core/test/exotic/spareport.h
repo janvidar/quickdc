@@ -62,6 +62,31 @@ inline uint16_t paired(Samurai::EventLoop& loop)
 	return 0;
 }
 
+/*
+ * A TCP port that refuses whoever dials it, for as long as this is kept: bound and
+ * never listening. One merely let go of may be given to another test, whose own
+ * connection the dial then takes the place of.
+ */
+class Refusing
+{
+	public:
+		explicit Refusing(Samurai::EventLoop& loop)
+		{
+			Samurai::IO::Net::InetSocketAddress any((uint16_t) 0);
+			held = Samurai::IO::Net::ServerSocket::create(loop, &nobody, any);
+			if (held && !held->bind(&any)) held.reset();
+		}
+
+		/** 0 if none could be had. */
+		uint16_t port() const { return held ? held->getLocalPort() : 0; }
+
+		void release() { held.reset(); }
+
+	private:
+		Ignoring nobody;
+		std::shared_ptr<Samurai::IO::Net::ServerSocket> held;
+};
+
 /* Whether the core's own kind of datagram socket can bind 'port' on the loopback. */
 inline bool udpFree(Samurai::EventLoop& loop, uint16_t port)
 {
