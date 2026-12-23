@@ -16,6 +16,7 @@
 #include <samurai/io/net/inetaddress.h>
 #include <samurai/io/net/serversocket.h>
 #include <samurai/io/net/socketaddress.h>
+#include <samurai/io/net/socketglue.h>
 
 #ifndef _WIN32
 #include <arpa/inet.h>
@@ -63,28 +64,60 @@ inline uint16_t paired(Samurai::EventLoop& loop)
 }
 
 /*
- * A TCP port that refuses whoever dials it, for as long as this is kept: bound and
- * never listening. One merely let go of may be given to another test, whose own
- * connection the dial then takes the place of.
+ * A TCP port that refuses whoever dials it, for as long as this is kept. One merely
+ * let go of may be given to another test, whose own connection the dial then takes
+ * the place of. Held by the near end of a connection, since macOS leaves a dial to a
+ * port that is only bound without an answer.
  */
 class Refusing
 {
 	public:
-		explicit Refusing(Samurai::EventLoop& loop)
+		Refusing()
 		{
-			Samurai::IO::Net::InetSocketAddress any((uint16_t) 0);
-			held = Samurai::IO::Net::ServerSocket::create(loop, &nobody, any);
-			if (held && !held->bind(&any)) held.reset();
+			sockaddr_in at {};
+			at.sin_family = AF_INET;
+			at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+			sockaddr_in mine = at;
+			socklen_t size = sizeof(at);
+
+			Samurai::IO::Net::winsock_ready();
+			listener = ::socket(AF_INET, SOCK_STREAM, 0);
+			dialler = ::socket(AF_INET, SOCK_STREAM, 0);
+			if (listener == INVALID_SOCKET || dialler == INVALID_SOCKET) return;
+			if (::bind(listener, reinterpret_cast<sockaddr*>(&at), sizeof(at)) != 0
+				|| ::listen(listener, 1) != 0
+				|| ::getsockname(listener, reinterpret_cast<sockaddr*>(&at), &size) != 0
+				|| ::bind(dialler, reinterpret_cast<sockaddr*>(&mine), sizeof(mine)) != 0
+				|| ::connect(dialler, reinterpret_cast<sockaddr*>(&at), sizeof(at)) != 0
+				|| ::getsockname(dialler, reinterpret_cast<sockaddr*>(&mine), &size) != 0) return;
+			number = ntohs(mine.sin_port);
 		}
+		~Refusing() { release(); }
+
+		Refusing(const Refusing&) = delete;
+		Refusing& operator=(const Refusing&) = delete;
 
 		/** 0 if none could be had. */
-		uint16_t port() const { return held ? held->getLocalPort() : 0; }
+		uint16_t port() const { return number; }
 
-		void release() { held.reset(); }
+		/** Reset rather than closed, which would keep the port taken for a while. */
+		void release()
+		{
+			if (dialler != INVALID_SOCKET)
+			{
+				linger reset {};
+				reset.l_onoff = 1;
+				Samurai::IO::Net::set_sockopt(dialler, SOL_SOCKET, SO_LINGER, &reset, sizeof(reset));
+				Samurai::IO::Net::socket_close(dialler);
+			}
+			if (listener != INVALID_SOCKET) Samurai::IO::Net::socket_close(listener);
+			dialler = listener = INVALID_SOCKET;
+		}
 
 	private:
-		Ignoring nobody;
-		std::shared_ptr<Samurai::IO::Net::ServerSocket> held;
+		socket_t listener = INVALID_SOCKET;
+		socket_t dialler = INVALID_SOCKET;
+		uint16_t number = 0;
 };
 
 /* Whether the core's own kind of datagram socket can bind 'port' on the loopback. */

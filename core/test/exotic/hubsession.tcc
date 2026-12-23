@@ -6042,7 +6042,7 @@ EXO_TEST(hubsession_a_refused_traversal_dials_again_then_gives_up,
 	Traversal t(FakeHub::Tls::None);
 	if (!t.ok) EXO_SKIP("could not set up the loopback session");
 
-	SparePort::Refusing nobody(core->loop());
+	SparePort::Refusing nobody;
 	if (!nobody.port()) EXO_SKIP("no spare loopback port");
 
 	t.s.say("DNAT BBBB AAAA ADC/1.0 " + std::to_string(nobody.port()) + " job12");
@@ -6069,7 +6069,7 @@ EXO_TEST(hubsession_a_refused_traversal_meets_a_late_peer,
 	s.say("BINF BBBB NIpeer I4127.0.0.1 SS100 SL1 SUADC0,NATT");
 	setRequireEncryption(false);
 
-	SparePort::Refusing refusing(core->loop());
+	SparePort::Refusing refusing;
 	const uint16_t later = refusing.port();
 	if (!later) EXO_SKIP("no spare loopback port");
 

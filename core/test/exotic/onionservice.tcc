@@ -210,8 +210,7 @@ EXO_TEST(onion_the_address_goes_with_the_control_connection,
 /* Nothing listening is a problem to show, not an address. */
 EXO_TEST(onion_no_tor_is_said,
 {
-	Samurai::EventLoop loop;
-	SparePort::Refusing nobody(loop);
+	SparePort::Refusing nobody;
 	if (!nobody.port()) EXO_SKIP("no spare port");
 
 	Rig rig;
