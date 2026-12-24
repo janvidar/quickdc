@@ -584,6 +584,20 @@ void ADC::LocalHub::Hub::onSTA(ADC::Command* cmd) {
 	}
 }
 
+void ADC::LocalHub::Hub::onTPN(ADC::Command* cmd) {
+	CHECK_SID_OK();
+	if (user->state != State_Normal) return;
+	if (tooLongToRelay(cmd, user)) return;
+
+	if (cmd->isCommandDirect() || cmd->isCommandEcho()) {
+		ADC::LocalHub::User* target = lookupUser(ADC::SID::fromString(cmd->getTargetID()));
+		if (target && target->state == State_Normal) send(cmd, target);
+		return;
+	}
+
+	send(cmd);
+}
+
 void ADC::LocalHub::Hub::onCTM(ADC::Command* cmd) {
 	CHECK_SID_OK();
 	ADC::LocalHub::User* target = lookupUser(ADC::SID::fromString(cmd->getTargetID()));

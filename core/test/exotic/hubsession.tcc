@@ -67,6 +67,7 @@
 #include <string.h>
 #include <string>
 #include <samurai/posix.h>
+#include <tuple>
 #include <vector>
 
 /* The fixture's core; built in EXO_SETUP below. */
@@ -174,6 +175,12 @@ class Listener : public QuickDC::HubListener
 		void EventPrivateChat(const QuickDC::User*, const QuickDC::User*,
 			const char* message, const char*, bool, bool, uint64_t) override
 		{ privateChat.push_back(message ? message : ""); }
+
+		/** Who, whether to us alone, and what. */
+		std::vector<std::tuple<std::string, bool, QuickDC::ChatState> > chatStates;
+
+		void EventChatState(const QuickDC::User* user, bool direct, QuickDC::ChatState state) override
+		{ chatStates.emplace_back(user->getNick(), direct, state); }
 
 		void EventHubMessage(const char*, const char* message, bool,
 			bool richText, uint64_t) override
@@ -6420,5 +6427,87 @@ EXO_TEST(hubsession_a_partial_status_is_believed_from_its_own_address,
 	EXO_ASSERT_EQ_UINT(forged, 0u);
 	EXO_ASSERT_EQ_UINT(theirs, 1u);
 	EXO_ASSERT(kept);
+	return 1;
+});
+
+/* ------------------------------------------------------------------------- */
+/* typing notifications (TYPE)                                               */
+/* ------------------------------------------------------------------------- */
+
+EXO_TEST(hubsession_typing_is_announced_and_heard,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready);
+
+	std::string line;
+	EXO_ASSERT(s.hub.nextLine(line));
+	EXO_ASSERT(line.find(" ADTYPE") != std::string::npos);
+	s.say("ISUP ADBASE ADTIGR");
+	s.say("ISID AAAA");
+	s.say("IINF NITestHub");
+	EXO_ASSERT(s.hub.nextLine(line));
+	EXO_ASSERT(claims(line, "TYPE"));
+	s.say(line);
+	s.say("BINF BBBB NIbob SUTYPE");
+
+	/* Our own come back, a stranger's name nobody, and an undefined code says nothing. */
+	s.say("FTPN AAAA +TYPE 11");
+	s.say("FTPN CCCC +TYPE 11");
+	s.say("FTPN BBBB +TYPE 12");
+	s.say("FTPN BBBB +TYPE");
+	s.say("FTPN BBBB +TYPE 11");
+	s.say("DTPN BBBB AAAA 02");
+	EXO_ASSERT(pump([&] { return s.listener.chatStates.size() >= 2; }));
+
+	EXO_ASSERT_EQ_UINT(s.listener.chatStates.size(), 2u);
+	EXO_ASSERT(s.listener.chatStates[0] == std::make_tuple(std::string("bob"), false, QuickDC::ChatState::Composing));
+	EXO_ASSERT(s.listener.chatStates[1] == std::make_tuple(std::string("bob"), true, QuickDC::ChatState::Paused));
+	return 1;
+});
+
+/* Nobody who would not understand one is sent one, and a hub that knows no TYPE is no reason not to. */
+EXO_TEST(hubsession_typing_is_told_only_to_who_understands_it,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready);
+	EXO_ASSERT(s.login());
+	s.say("BINF BBBB NIbob SUTCP4");
+	EXO_ASSERT(pump([&] { return s.session->getUser("BBBB") != nullptr; }));
+
+	s.session->sendChatState(nullptr, QuickDC::ChatState::Composing);
+	s.session->sendChatState(s.session->getUser("BBBB"), QuickDC::ChatState::Composing);
+
+	s.say("BINF CCCC NIcarol SUTYPE");
+	EXO_ASSERT(pump([&] { return s.session->getUser("CCCC") != nullptr; }));
+	s.session->sendChatState(nullptr, QuickDC::ChatState::Composing);
+	s.session->sendChatState(s.session->getUser("CCCC"), QuickDC::ChatState::Active);
+
+	std::string line;
+	EXO_ASSERT(s.hub.nextRequest(line));
+	EXO_ASSERT(line == "FTPN AAAA +TYPE 11");
+	EXO_ASSERT(s.hub.nextRequest(line));
+	EXO_ASSERT(line == "DTPN AAAA CCCC 10");
+	return 1;
+});
+
+/* Refused, it stops, and is not reported: a front end takes a refusal to be about what was said. */
+EXO_TEST(hubsession_a_hub_that_refuses_typing_is_told_no_more,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready);
+	EXO_ASSERT(s.login());
+	s.say("BINF BBBB NIbob SUTYPE");
+	EXO_ASSERT(pump([&] { return s.session->getUser("BBBB") != nullptr; }));
+
+	s.say("ISTA 140 Unknown\\scommand FCFTPN");
+	s.session->sendChatState(nullptr, QuickDC::ChatState::Composing);
+	s.session->sendChatMessage("hello");
+
+	std::string line;
+	EXO_ASSERT(s.hub.nextRequest(line));
+	EXO_ASSERT(line == "BMSG AAAA hello");
 	return 1;
 });

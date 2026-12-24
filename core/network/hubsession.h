@@ -12,6 +12,7 @@
 
 #include <memory>
 #include <optional>
+#include "api/chatstate.h"
 #include "network/peeraddress.h"
 #include <stdint.h>
 #include <string>
@@ -75,6 +76,12 @@ class HubSession {
 		 * Send a public chat message to all users.
 		 */
 		virtual void sendChatMessage(const char* message, bool richText = false) = 0;
+
+		/**
+		 * Tell 'user', or everybody in main chat where it is null, what this client
+		 * is doing in the conversation. Silent where nobody would understand it.
+		 */
+		virtual void sendChatState(const User* user, ChatState state) { (void) user; (void) state; }
 
 		/**
 		 * Kick a user, saying 'message' where it is not null, and keep them out for

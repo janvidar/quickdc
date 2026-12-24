@@ -11,6 +11,9 @@
 #include "network/adc/parser.h"
 #include "network/commandparser.h"
 
+#include <optional>
+#include <string_view>
+
 namespace ADC {
 
 class HubSession;
@@ -18,6 +21,10 @@ class CommandProxy;
 class Command;
 
 void addSupportFlags(ADC::Command& command, bool client);
+
+/** The state a TPN's code names, or nothing for one the extension does not define. */
+std::optional<QuickDC::ChatState> chatStateOf(std::string_view code);
+const char* chatStateCode(QuickDC::ChatState state);
 
 #define ADC_HUB_CMD_CLASS(N) \
 	class N : public ADC::HubCommandParser { \
@@ -60,6 +67,9 @@ void addSupportFlags(ADC::Command& command, bool client);
 
 	/* IHIS, which ends a HIS0 replay. */
 	ADC_HUB_CMD_CLASS(CmdHistoryEnd);
+
+	/* TPN, somebody typing or having stopped (TYPE). */
+	ADC_HUB_CMD_CLASS(CmdTyping);
 
 	ADC_CLIENT_CMD_CLASS(CCmdSUP);
 	ADC_CLIENT_CMD_CLASS(CCmdINF);

@@ -14,6 +14,7 @@
 #include <iterator>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <optional>
 
 namespace Api = QuickDC::Api;
@@ -298,6 +299,28 @@ Step parsePrivate(const Line& line)
 		const std::optional<Api::User> user = session.user(core, hub, who);
 		const std::string id = user ? user->id : who;
 		return Api::Command(Cmd::SendPrivateChat{hub, id, text, false});
+	});
+}
+
+/* To main chat where nobody is named. */
+Step parseTyping(const Line& line)
+{
+	line.expect(2, 3);
+	using State = QuickDC::ChatState;
+	static const std::map<std::string, State> states = {
+		{"gone", State::Gone}, {"inactive", State::Inactive}, {"paused", State::Paused},
+		{"active", State::Active}, {"composing", State::Composing}};
+	const auto found = states.find(line.args[1]);
+	if (found == states.end())
+		throw ScriptError("typing takes composing, paused, active, inactive or gone, not '" + line.args[1] + "'");
+
+	const State state = found->second;
+	const std::string who = line.args.size() > 2 ? line.args[2] : std::string();
+	const std::string core = line.requireCore();
+
+	return onHub(line, line.args[0], [core, who, state](Session& session, Api::HubHandle hub) {
+		const std::optional<Api::User> user = who.empty() ? std::nullopt : session.user(core, hub, who);
+		return Api::Command(Cmd::SendChatState{hub, user ? user->id : who, state});
 	});
 }
 
@@ -1402,6 +1425,7 @@ const std::vector<QuickDC::Cli::Verb>& QuickDC::Cli::verbs()
 		{"chat",       "chat <hub> <text...>",                               parseChat},
 		{"chat-md",    "chat-md <hub> <markdown...>",                        parseChatMarkdown},
 		{"pm",         "pm <hub> <nick|id> <text...>",                       parsePrivate},
+		{"typing",     "typing <hub> <composing|paused|active|inactive|gone> [nick|id]", parseTyping},
 		{"password",   "password <hub> <password>",                          parsePassword},
 		{"file",       "file <path> <size>[k|M|G] [seed]",                   parseFile, true},
 		{"share",      "share <directory> [as <name>]",                      parseShare, true},

@@ -174,6 +174,12 @@ size_t UserManager::countOperators() const {
 	return count;
 }
 
+bool UserManager::anySupports(const char* feature, const std::string& except) const {
+	for (const auto& entry : users)
+		if (entry.first != except && entry.second->supports(feature)) return true;
+	return false;
+}
+
 uint64_t UserManager::countShared() const {
 	return shared;
 }

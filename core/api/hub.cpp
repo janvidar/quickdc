@@ -228,6 +228,11 @@ void QuickDC::Hub::sendPrivateChatMessage(const QuickDC::User* user, const char*
 	session->sendPrivateChatMessage(user, message, richText);
 }
 
+void QuickDC::Hub::sendChatState(const QuickDC::User* user, ChatState state)
+{
+	if (session && session->isLoggedIn()) session->sendChatState(user, state);
+}
+
 QuickDC::Hub::DisconnectRefusal QuickDC::Hub::disconnectUser(const char* user, const std::string& message,
                                                              const std::string& redirect, int64_t banSeconds)
 {

@@ -981,6 +981,28 @@ void ADC::HubSession::sendChatMessage(const char* msg, bool richText)
 }
 
 
+void ADC::HubSession::sendChatState(const QuickDC::User* user, QuickDC::ChatState state)
+{
+	if (typingRefused) return;
+
+	ADC::Command* cmd;
+	if (user)
+	{
+		if (!user->supports(ADC_EXT_TYPING)) return;
+		cmd = new ADC::Command(FOURCC('D','T','P','N'), localSid(), user->getID());
+	}
+	else
+	{
+		if (!users->anySupports(ADC_EXT_TYPING, sid)) return;
+		cmd = new ADC::Command(FOURCC('F','T','P','N'), localSid());
+		cmd->requireFeature(ADC_EXT_TYPING);
+	}
+
+	cmd->addArgument(ADC::chatStateCode(state));
+	send(cmd);
+}
+
+
 void ADC::HubSession::onQuit(const char* id, const char* message, const char* redirect, const char* timeLeft)
 {
 	const bool self = id && !sid.empty() && sid == id;
@@ -1259,6 +1281,7 @@ void ADC::HubSession::collectClientInfo(std::vector<ADC::InfField>& fields)
 	claim(ADC_EXT_SUDP);
 
 	claim(ADC_EXT_RICHTEXT);
+	claim(ADC_EXT_TYPING);
 
 	fields.emplace_back("SU", supports);
 }
@@ -2118,6 +2141,15 @@ void ADC::HubSession::onStatus(ADC::Command* cmd)
 			 */
 			const char* context = cmd->getArgument("FC", 2, 2);
 
+			/* Named whole or without its context letter. Nobody asked for one to be
+			   sent, so nobody is told; and passed on, it would read as refused chat. */
+			if (context && (!strcmp(context, "TPN") || !strcmp(context, "DTPN") || !strcmp(context, "FTPN")))
+			{
+				QDBG("The hub does not relay typing notifications: %s ('%s')", code, mesg);
+				typingRefused = true;
+				return;
+			}
+
 			if (context && (!strcmp(context, "BBL") || !strcmp(context, "BBP") || !strcmp(context, ADC_EXT_BULLETIN)))
 			{
 				const char* board = cmd->getArgument("BD", 2, 2);
@@ -2506,6 +2538,16 @@ void ADC::HubSession::onPrivateChat(const char* to, const char* from, const char
 			                           richText, timestamp);
 		}
 	}
+}
+
+
+void ADC::HubSession::onChatState(const char* from, bool direct, QuickDC::ChatState state)
+{
+	/* A feature cast comes back to whoever sent it. */
+	if (!from || sid == from) return;
+
+	if (const QuickDC::User* user = users->getUser(from))
+		listener->EventChatState(user, direct, state);
 }
 
 

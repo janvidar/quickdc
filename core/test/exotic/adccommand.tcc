@@ -133,9 +133,9 @@ EXO_TEST(adccommand_rich_text_broadcast,
 });
 
 /*
-	 * The support flags. Rich text is a hub extension, so it belongs in the SUP a
-	 * client sends to a hub and in the one a hub answers with, and nowhere in the
-	 * one a client sends to another client - the RT flag only travels via a hub.
+	 * The support flags. Rich text and typing notifications go through a hub, so
+	 * they belong in the SUP a client sends to a hub and in the one a hub answers
+	 * with, and nowhere in the one a client sends to another client.
 	 *
 	 * PING is in none of them. It says the sender answers a pinger, which only a hub
 	 * does, so our own hub adds it to its ISUP itself - as it does NATT, and for the
@@ -147,7 +147,7 @@ EXO_TEST(adccommand_support_flags_to_a_hub,
 		ADC::addSupportFlags(cmd, false);
 		EXO_ASSERT(check("support flags to a hub",
 			"HSUP ADBASE ADBAS0 ADTIGR ADPFSR ADADCS AD"
-			ADC_EXT_RICHTEXT "\n", cmd));
+			ADC_EXT_RICHTEXT " AD" ADC_EXT_TYPING "\n", cmd));
 	
 	return 1;
 });

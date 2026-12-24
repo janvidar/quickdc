@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "api/chatstate.h"
 #include "quickdc.h"
 #include <samurai/io/net/socketbase.h>
 #include <samurai/io/net/socketevent.h>
@@ -197,6 +198,13 @@ class HubListener
 	 */
 	virtual void EventHubMessage(const char* fakeuser, const char* message,
 	                             bool action, bool richText, uint64_t timestamp) = 0;
+
+	/**
+	 * 'user' started or stopped typing (TYPE): in the private conversation with us
+	 * where 'direct', and otherwise in main chat.
+	 */
+	virtual void EventChatState(const User* user, bool direct, ChatState state)
+	{ (void) user; (void) direct; (void) state; }
 
 	/**
 	 * A line of main chat said while this client was away, which the hub replayed
@@ -546,6 +554,12 @@ class Hub
 		void sendPassword(const char* password);
 		void sendPrivateChatMessage(const QuickDC::User* user, const char* message,
 		                            bool richText = false);
+
+		/**
+		 * Tell 'user', or main chat where it is null, what this client is doing in the
+		 * conversation. Nothing is reported where it could not be sent: nobody asked.
+		 */
+		void sendChatState(const QuickDC::User* user, ChatState state);
 
 		enum class DisconnectRefusal { None, NoSession, NoSuchUser, NotOperator, Unsupported };
 

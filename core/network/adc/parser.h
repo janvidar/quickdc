@@ -101,6 +101,9 @@ class Command : public QuickDC::CommandBase
 		 */
 		void addArgument(const char* arg);
 		
+		/** Name a feature an 'F' command's receivers must have. */
+		void requireFeature(const char* feature);
+
 		/**
 		 * @return true if an arguement at the given offset exists.
 		 */

@@ -125,6 +125,7 @@ namespace LocalHub {
 			void onDSC(ADC::Command* cmd);
 			void onPAS(ADC::Command* cmd);
 			void onSTA(ADC::Command* cmd);
+			void onTPN(ADC::Command* cmd);
 
 			/**
 			 * A bulletin board subscription, a cancellation, or a question about

@@ -80,6 +80,20 @@ const char* name(Api::HubStatus status)
 	return "?";
 }
 
+const char* name(QuickDC::ChatState state)
+{
+	using S = QuickDC::ChatState;
+	switch (state)
+	{
+		case S::Gone:      return "Gone";
+		case S::Inactive:  return "Inactive";
+		case S::Paused:    return "Paused";
+		case S::Active:    return "Active";
+		case S::Composing: return "Composing";
+	}
+	return "Unknown";
+}
+
 const char* name(Api::Priority priority)
 {
 	switch (priority)
@@ -880,6 +894,12 @@ struct Fields {
 	Out operator()(const Ev::ChatReceived& e) const
 	{
 		return {"ChatReceived", {{"hub", hub(e.hub)}, {"line", chatLine(e.line)}}};
+	}
+
+	Out operator()(const Ev::ChatStateChanged& e) const
+	{
+		return {"ChatStateChanged", {
+			{"hub", hub(e.hub)}, {"user", user(e.user)}, {"privately", e.privately}, {"state", name(e.state)}}};
 	}
 
 	Out operator()(const Ev::HistoryReplayed& e) const

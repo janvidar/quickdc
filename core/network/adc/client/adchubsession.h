@@ -108,6 +108,7 @@ class HubSession :
 		void sendPrivateChatMessage(const QuickDC::User*, const char*,
 		                            bool richText = false) override;
 		void sendChatMessage(const char*, bool richText = false) override;
+		void sendChatState(const QuickDC::User* user, QuickDC::ChatState state) override;
 		void sendAdminUserKick(const QuickDC::User*, const char* message, int64_t banSeconds) override;
 		bool supportsBans() const override { return true; }
 		void sendAdminUserRedirect(const QuickDC::User*, const char*, const char*) override;
@@ -232,6 +233,9 @@ class HubSession :
 		void onPrivateChat(const char* to, const char* from, const char* message,
 		                   const char* contextID, bool action, bool richText,
 		                   uint64_t timestamp);
+
+		/** TPN: what 'from' is doing in main chat, or in the private conversation with us. */
+		void onChatState(const char* from, bool direct, QuickDC::ChatState state);
 		void onRequestPasword(char* token);
 
 		/**
@@ -562,6 +566,9 @@ class HubSession :
 		bool keyprintVerified;
 
 		bool unverifiedPeerNoted = false;
+
+		/** The hub refused a TPN, so it is sent no more of them. */
+		bool typingRefused = false;
 
 		/** The DNATs we sent and are waiting for the DRNT to; an answer to none is not dialled for. */
 		struct Traversal

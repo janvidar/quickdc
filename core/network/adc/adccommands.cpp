@@ -689,6 +689,39 @@ bool ADC::CmdHistoryEnd::invoke(ADC::Command* cmd) {
 	return true;
 }
 
+bool ADC::CmdTyping::invoke(ADC::Command* cmd) {
+	cmd->setPriority(ADC::Command::Low);
+
+	const char* code = cmd->getArgument(0);
+	if (!code) return false;
+
+	const std::optional<QuickDC::ChatState> state = ADC::chatStateOf(code);
+	if (state) session->onChatState(cmd->getSourceID(), !cmd->isCommandFeature(), *state);
+	return true;
+}
+
+static constexpr std::pair<QuickDC::ChatState, const char*> CHAT_STATES[] = {
+	{QuickDC::ChatState::Gone,      "00"},
+	{QuickDC::ChatState::Inactive,  "01"},
+	{QuickDC::ChatState::Paused,    "02"},
+	{QuickDC::ChatState::Active,    "10"},
+	{QuickDC::ChatState::Composing, "11"},
+};
+
+std::optional<QuickDC::ChatState> ADC::chatStateOf(std::string_view code)
+{
+	for (const auto& [state, text] : CHAT_STATES)
+		if (code == text) return state;
+	return std::nullopt;
+}
+
+const char* ADC::chatStateCode(QuickDC::ChatState state)
+{
+	for (const auto& [known, text] : CHAT_STATES)
+		if (known == state) return text;
+	return "10";
+}
+
 void ADC::addSupportFlags(ADC::Command& command, bool clientMode)
 {
 	command.addArgument("AD", ADC_BASE);
@@ -711,5 +744,6 @@ void ADC::addSupportFlags(ADC::Command& command, bool clientMode)
 		 * only ever travels through a hub.
 		 */
 		command.addArgument("AD", ADC_EXT_RICHTEXT);
+		command.addArgument("AD", ADC_EXT_TYPING);
 	}
 }

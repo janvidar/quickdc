@@ -55,7 +55,7 @@ write("adcparser", adc[:400] + [
 lines = [
     "IBBD general DEx EN5 TS9 PM15 MX100", f"IBBL general {TTH} TS9 NIbob ID{CID} SI10 SUhey",
     f"IBBL general {TTH} RM1", "IHIS TS5", "IMSG hi TS5 RT1", f"BMSG AAAC ![a]({MAGNET}) RT1",
-    "DMSG AAAC AAAB hi PMAAAC", "ISTA 230 x TL5", "ISTA 232 x TL2147483647", "ISTA 143 x FCDCTM",
+    "DMSG AAAC AAAB hi PMAAAC", "DTPN AAAC AAAB 11", "FTPN AAAC +TYPE 02", "ISTA 230 x TL5", "ISTA 232 x TL2147483647", "ISTA 143 x FCDCTM",
     "ISTA 246 x I41.2.3.4", "IQUI AAAC MSx RDadc://127.0.0.1:1 DI1 TL5", "IGPA MFRGG", "ISUP ADBASE RMTIGR",
     "BSCH AAAC ANfoo TOx", f"BSCH AAAC TR{TTH} TOx", f"DRES AAAC AAAB FN/a/b SI5 SL1 TR{TTH} TOx", "DPSR AAAC AAAB",
     "DCTM AAAC AAAB ADC/1.0 55 tok", "DRCM AAAC AAAB ADC/1.0 tok", "DNAT AAAC AAAB ADC/1.0 5 t",
@@ -68,7 +68,7 @@ write("adc_client", [p + s for s in lines for p in "01"] + ["1" + "\n".join(line
                             " I4", " I6", " CT", " FC", TTH, CID, "127.0.0.1"])
 
 lines = [
-    "aBMSG AAAA hello", "aBINF AAAA DEx SS5", "aHSUP ADBBS0 RMHIS0", "aBSCH AAAA ANfoo TO1", "aFSCH AAAA +TCP4 ANx",
+    "aBMSG AAAA hello", "aBINF AAAA DEx SS5", "aHSUP ADBBS0 RMHIS0", "aBSCH AAAA ANfoo TO1", "aFSCH AAAA +TCP4 ANx", "aFTPN AAAA +TYPE 11", "bDTPN AAAB AAAA 11",
     "bDMSG AAAB AAAA hi PMAAAB", "bEMSG AAAB AAAA hi PMAAAB", "bDCTM AAAB AAAA ADC/1.0 1234 tok",
     "bDRCM AAAB AAAA ADC/1.0 tok", "bDNAT AAAB AAAA ADC/1.0 12 t", "bDRNT AAAB AAAA ADC/1.0 12 t",
     "bDSTA AAAB AAAA 142 x TOt", "bDRES AAAB AAAA FN/x SI1 SL2 TOt", f"aHBBP general {TTH} SI100 SUhello",

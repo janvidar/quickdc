@@ -356,6 +356,14 @@ class QuickDC::Api::Service::HubSession final : public QuickDC::Hub, public Quic
 			sendPrivateChatMessage(user, message.c_str(), richText);
 		}
 
+		void tellChatState(const std::string& userId, ChatState state)
+		{
+			const QuickDC::User* user = session && !userId.empty() ? session->getUser(userId.c_str()) : nullptr;
+			/* Gone, and must not become an announcement to everybody. */
+			if (!user && !userId.empty()) return;
+			sendChatState(user, state);
+		}
+
 		bool subscribeBoard(const std::string& board, uint64_t cursor) override
 		{
 			return Hub::subscribeBoard(board.c_str(), cursor);
@@ -513,6 +521,11 @@ class QuickDC::Api::Service::HubSession final : public QuickDC::Hub, public Quic
 			const std::string sender = line.from.sourceId;
 			owner.publish(Events::ChatReceived{handle, std::move(line)});
 			if (richText) owner.chatMediaIn(handle, text(getUrl()), sender, text(message));
+		}
+
+		void EventChatState(const QuickDC::User* user, bool direct, ChatState state) override
+		{
+			owner.publish(Events::ChatStateChanged{handle, converted(user), direct, state});
 		}
 
 		void EventChatReplayed(const char* nick, const char* cid, const char* message,
@@ -2013,6 +2026,11 @@ void QuickDC::Api::Service::run(const Commands::SendPrivateChat& command)
 {
 	if (HubSession* hub = session(command.hub))
 		hub->sendPrivateChat(command.userId, command.text, command.richText);
+}
+
+void QuickDC::Api::Service::run(const Commands::SendChatState& command)
+{
+	if (HubSession* hub = session(command.hub)) hub->tellChatState(command.userId, command.state);
 }
 
 void QuickDC::Api::Service::run(const Commands::SendPassword& command)

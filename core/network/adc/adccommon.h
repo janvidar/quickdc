@@ -115,6 +115,14 @@ typedef uint32_t sid_t;
  */
 #define ADC_EXT_HISTORY                 "HIS0"
 
+/*
+ * Typing notifications: TPN and a two digit code, sent directly to whoever a private
+ * conversation is with, or feature cast to main chat. Announced in SUP and in INF's
+ * SU, and it is SU that counts: a hub relays a command it does not know, and few name
+ * this one, so whether a hub answers with it decides nothing.
+ */
+#define ADC_EXT_TYPING                  "TYPE"
+
 #define ADC_INDEX_FILE                  "files.xml"
 #define ADC_INDEX_FILE_BZ2              "files.xml.bz2"
 

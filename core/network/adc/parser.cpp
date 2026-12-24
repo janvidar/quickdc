@@ -564,6 +564,11 @@ bool ADC::Command::isCommandEcho()
 	return (static_cast<char>((fourcc & FOURCC(0xff,0,0,0)) >> 24)) == 'E';
 }
 
+void ADC::Command::requireFeature(const char* feature)
+{
+	features_include.push_back(strdup(feature));
+}
+
 bool ADC::Command::isCommandFeature()
 {
 	return (static_cast<char>((fourcc & FOURCC(0xff,0,0,0)) >> 24)) == 'F';

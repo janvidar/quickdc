@@ -1,4 +1,5 @@
-# Two cores meet on a's local hub over loopback: main chat, then a private message.
+# Two cores meet on a's local hub over loopback: main chat, then a private message,
+# each with word of its being typed.
 
 # Taken as the files' contents before either core starts, so neither binds the
 # default port, maps one through the gateway or asks a server outside about it.
@@ -27,8 +28,17 @@ preset application Network Port ${PORT}
 # A private message is addressed by the id b has seen alice under.
 @b wait UserUpdated hub=hub user.nick=alice
 
+@b typing hub composing
+@a wait ChatStateChanged hub=hub user.nick=bob privately=false state=Composing
 @b chat hub hello from bob
 @a wait ChatReceived hub=hub line.text="hello from bob" line.from.nick=bob line.privateMessage=false
 
+@b typing hub composing alice
+@a wait ChatStateChanged hub=hub user.nick=bob privately=true state=Composing
+@b typing hub paused alice
+@a wait ChatStateChanged hub=hub user.nick=bob privately=true state=Paused
 @b pm hub alice "a word in private"
 @a wait ChatReceived hub=hub line.text="a word in private" line.from.nick=bob line.privateMessage=true
+
+# The hub hands a feature cast back to its sender, who is not to be told of themselves.
+@b expect-no ChatStateChanged

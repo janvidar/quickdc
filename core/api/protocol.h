@@ -19,6 +19,7 @@
  * Grown one front-end concern at a time; see docs/redesign.md.
  */
 
+#include "api/chatstate.h"
 #include "api/bulletins.h"
 #include "api/dropverdict.h"
 #include "api/hublistentry.h"
@@ -481,6 +482,13 @@ struct SendPrivateChat {
 	std::string userId;
 	std::string text;
 	bool richText = false;
+};
+
+/** What this client is doing in main chat, or in the conversation with 'userId' where not empty. */
+struct SendChatState {
+	HubHandle hub = 0;
+	std::string userId;
+	ChatState state = ChatState::Active;
 };
 
 struct SendPassword {
@@ -1019,6 +1027,18 @@ struct HubRedirect {
 struct ChatReceived { HubHandle hub = 0; ChatLine line; };
 
 /**
+ * Somebody started or stopped typing: to this client where 'privately', and otherwise
+ * in main chat. A line from them ends it too, and says so on its own; and one who
+ * vanished says nothing, so what is shown of it should not outlast a minute.
+ */
+struct ChatStateChanged {
+	HubHandle hub = 0;
+	User user;
+	bool privately = false;
+	ChatState state = ChatState::Active;
+};
+
+/**
  * The hub has replayed what was said in main chat while this client was away
  * (HIS0), the lines themselves having come as ChatReceived marked 'replayed'.
  * 'gap' says its history did not reach back far enough to cover all of it.
@@ -1533,6 +1553,7 @@ struct Command {
 		Commands::SetHubPolicy,
 		Commands::SendChat,
 		Commands::SendPrivateChat,
+		Commands::SendChatState,
 		Commands::SendPassword,
 		Commands::RequestHistory,
 		Commands::SubscribeBoard,
@@ -1609,6 +1630,7 @@ struct Event {
 		Events::HubAuthenticate,
 		Events::HubRedirect,
 		Events::ChatReceived,
+		Events::ChatStateChanged,
 		Events::HistoryReplayed,
 		Events::ChatMedia,
 		Events::HistoryRestored,

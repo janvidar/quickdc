@@ -116,6 +116,9 @@ class UserManager {
 
 		size_t countUsers() const;
 		size_t countOperators() const;
+
+		/** Whether anybody but the user with ID 'except' announces 'feature'. */
+		bool anySupports(const char* feature, const std::string& except) const;
 		uint64_t countShared() const;
 
 		/**

@@ -56,6 +56,9 @@ ADC::CommandProxy::CommandProxy(std::shared_ptr<Samurai::IO::Net::Socket> socket
 	FOURCC_REG('I','B','B','D', new ADC::CmdBoardDesc(this, session));
 	FOURCC_REG('I','B','B','L', new ADC::CmdBoardEntry(this, session));
 	FOURCC_REG('I','H','I','S', new ADC::CmdHistoryEnd(this, session));
+	FOURCC_REG('D','T','P','N', new ADC::CmdTyping(this, session));
+	FOURCC_REG('E','T','P','N', new ADC::CmdTyping(this, session));
+	FOURCC_REG('F','T','P','N', new ADC::CmdTyping(this, session));
 }
 
 ADC::CommandProxy::CommandProxy(std::shared_ptr<Samurai::IO::Net::Socket> socket, ADC::LocalHub::Hub* hub) : QuickDC::CommandProxy(std::move(socket)), handover(0)
@@ -82,13 +85,16 @@ ADC::CommandProxy::CommandProxy(std::shared_ptr<Samurai::IO::Net::Socket> socket
 	FOURCC_REG('D','N','A','T', new ADC::LocalHub::CmdNAT(this, hub));
 	FOURCC_REG('D','R','N','T', new ADC::LocalHub::CmdRNT(this, hub));
 	FOURCC_REG('D','S','T','A', new ADC::LocalHub::CmdSTA(this, hub));
+	FOURCC_REG('D','T','P','N', new ADC::LocalHub::CmdTPN(this, hub));
 
 	// echo messages
 	FOURCC_REG('E','M','S','G', new ADC::LocalHub::CmdMSG(this, hub));
 	FOURCC_REG('E','S','C','H', new ADC::LocalHub::CmdSCH(this, hub));
+	FOURCC_REG('E','T','P','N', new ADC::LocalHub::CmdTPN(this, hub));
 
 	// feature messages
 	FOURCC_REG('F','S','C','H', new ADC::LocalHub::CmdSCH(this, hub));
+	FOURCC_REG('F','T','P','N', new ADC::LocalHub::CmdTPN(this, hub));
 }
 
 ADC::CommandProxy::~CommandProxy()

@@ -98,6 +98,12 @@ bool ADC::LocalHub::CmdSTA::invoke(ADC::Command* cmd) {
 	return true;
 }
 
+bool ADC::LocalHub::CmdTPN::invoke(ADC::Command* cmd) {
+	cmd->setPriority(ADC::Command::Low);
+	hub->onTPN(cmd);
+	return true;
+}
+
 bool ADC::LocalHub::CmdDSC::invoke(ADC::Command* cmd) {
 	cmd->setPriority(ADC::Command::High);
 	hub->onDSC(cmd);
