@@ -127,7 +127,8 @@ NetworkMode networkMode(Preferences& config, bool freshInstallation);
 NetworkMode storedNetworkMode(const Preferences& config);
 
 /**
- * The mode a store is acted on in: the one it records, or for a store that records
+ * The mode a store is acted on in: the one named for this run
+ * (Preferences::setModeForRun()), else the one it records, or for a store that records
  * none, the one networkMode() would settle on - passive where Active mode is false.
  */
 NetworkMode networkModeInForce(const Preferences& config);

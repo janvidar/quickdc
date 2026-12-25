@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 #include <samurai/timestamp.h>
@@ -18,6 +19,7 @@
 namespace QuickDC {
 
 class Preferences;
+enum class NetworkMode;
 
 /** Told of every change to a store's contents, whoever made it. */
 class PreferencesListener {
@@ -123,6 +125,14 @@ class Preferences : public IniParser {
 		/** Ends when the returned subscription is destroyed. */
 		Subscription subscribe(PreferencesListener* listener) { return listeners.subscribe(listener); }
 
+		/**
+		 * A connection mode in force instead of the one stored, for as long as this
+		 * object lives or until it is taken back with nothing. Never written, and
+		 * not in the store: networkModeInForce() is what heeds it.
+		 */
+		void setModeForRun(std::optional<NetworkMode> mode);
+		std::optional<NetworkMode> modeForRun() const { return runMode; }
+
 		/** Counts the changes made since the store was read. */
 		uint64_t revision() const { return changes; }
 
@@ -154,6 +164,7 @@ class Preferences : public IniParser {
 	private:
 		ListenerList<PreferencesListener> listeners;
 		uint64_t changes = 0;
+		std::optional<NetworkMode> runMode;
 };
 
 }

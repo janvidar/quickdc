@@ -11,13 +11,17 @@
 
 #include "quickdc.h"
 #include "api/core.h"
+#include "api/networkmode.h"
+#include "api/protocol.h"
 #include "api/server.h"
+#include "api/service.h"
 #include "config/preferences.h"
 #include "config/settings.h"
 #include "network/onionservice.h"
 #include "network/tor.h"
 #include "network/torcontrol.h"
 #include "network/torprocess.h"
+#include "network/webproxy.h"
 
 #include "faketor.h"
 #include "spareport.h"
@@ -339,5 +343,55 @@ EXO_TEST(torprocess_nothing_runs_before_setup,
 	EXO_ASSERT(once);
 	EXO_ASSERT(unasked);
 	EXO_ASSERT(older);
+	return 1;
+});
+
+/* Started in Tor mode over a configuration that says otherwise: Tor from the first, through the setup, until a mode is chosen. */
+EXO_TEST(torprocess_a_run_started_in_tor_mode_stays_in_it,
+{
+	using QuickDC::NetworkMode;
+	Samurai::EventLoop probe;
+	const uint16_t port = SparePort::paired(probe);
+	if (!port) EXO_SKIP("no spare port");
+
+	const std::string home = scratchDir();
+	bool waited = false, throughSetup = false, unstored = false, ran = false, ended = false;
+	{
+		QuickDC::Core::Home where;
+		where.directory = home;
+		where.askFirst = true;
+		where.mode = NetworkMode::Tor;
+		where.settings["Network"] = {{"Mode", "automatic"}, {"Bind", "127.0.0.1"}, {"Bind6", ""},
+		                             {"Port", std::to_string(port)}, {"Reachability server", ""},
+		                             {"Tor program", QUICKDC_FAKETOR}};
+		QuickDC::Core core(where);
+		waited = QuickDC::torMode(*core.config) && !QuickDC::torRoute(*core.config, "hub") && QuickDC::webWaits(*core.config);
+
+		/* The setup's answer is stored, for the next run. */
+		core.service->execute(QuickDC::Api::Commands::SetConnectionMode{NetworkMode::Passive, false, false, 1});
+		pump([&] { core.run(); }, [&] { return QuickDC::storedNetworkMode(*core.config) == NetworkMode::Passive; });
+		throughSetup = QuickDC::storedNetworkMode(*core.config) == NetworkMode::Passive && QuickDC::torMode(*core.config);
+
+		core.config->setBool("Setup", "Done", true);
+		pump([&] { core.run(); }, [&] { return core.tor->state() == State::Ready; });
+		ran = core.tor->state() == State::Ready && QuickDC::torRoute(*core.config, "hub").has_value();
+		unstored = core.config->peekString("Network", "Mode", "") == "passive";
+		for (const QuickDC::Api::Event& event : core.state())
+			if (const auto* told = event.as<QuickDC::Api::Events::ConnectionMode>())
+				unstored = unstored && told->forRun && told->mode == NetworkMode::Tor;
+
+		/* The mode stored already, chosen by hand: nothing in the store changes, and the run's mode ends. */
+		core.service->execute(QuickDC::Api::Commands::SetConnectionMode{NetworkMode::Passive, false, false, 2});
+		pump([&] { core.run(); }, [&] { return !core.tor->started(); });
+		ended = !core.tor->started() && QuickDC::networkModeInForce(*core.config) == NetworkMode::Passive;
+	}
+	std::error_code ec;
+	std::filesystem::remove_all(home, ec);
+
+	EXO_ASSERT(waited);
+	EXO_ASSERT(throughSetup);
+	EXO_ASSERT(ran);
+	EXO_ASSERT(unstored);
+	EXO_ASSERT(ended);
 	return 1;
 });

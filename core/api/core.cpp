@@ -909,6 +909,7 @@ QuickDC::Core::Core(const Home& home)
 	 * file's own absence, which nothing below can change.
 	 */
 	migrateSettings(*config, *session, config->existed() == false);
+	config->setModeForRun(home.mode);
 	settingsKeeper = new SettingsKeeper(eventLoop, *config, *session);
 	identity = new ADC::CID(*config);
 	automation = new Automation(this);

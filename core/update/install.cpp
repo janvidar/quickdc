@@ -119,7 +119,7 @@ bool start(const char* const argv[])
 #if defined(__linux__)
 
 bool QuickDC::Update::install(const Package& package, const Installation& here, std::string& why,
-                              bool relaunch)
+                              bool relaunch, const std::string& networkMode)
 {
 	if (here.appImage.empty())
 	{
@@ -161,7 +161,9 @@ bool QuickDC::Update::install(const Package& package, const Installation& here, 
 
 	if (relaunch)
 	{
-		const char* const again[] = {here.appImage.c_str(), nullptr};
+		const bool mode = !networkMode.empty();
+		const char* const again[] = {here.appImage.c_str(), mode ? "--network-mode" : nullptr,
+		                             mode ? networkMode.c_str() : nullptr, nullptr};
 		if (!start(again)) why = "the update is installed, but it could not be started";
 	}
 	return true;
@@ -185,7 +187,7 @@ bool run(const char* const argv[])
 }
 
 bool QuickDC::Update::install(const Package& package, const Installation& here, std::string& why,
-                              bool relaunch)
+                              bool relaunch, const std::string& networkMode)
 {
 	if (here.bundle.empty())
 	{
@@ -269,7 +271,9 @@ bool QuickDC::Update::install(const Package& package, const Installation& here, 
 	if (relaunch)
 	{
 		/* -n: this instance is still running, and open would otherwise bring it forward. */
-		const char* const again[] = {"/usr/bin/open", "-n", here.bundle.c_str(), nullptr};
+		const bool mode = !networkMode.empty();
+		const char* const again[] = {"/usr/bin/open", "-n", here.bundle.c_str(), mode ? "--args" : nullptr,
+		                             mode ? "--network-mode" : nullptr, mode ? networkMode.c_str() : nullptr, nullptr};
 		if (!start(again)) why = "the update is installed, but it could not be started";
 	}
 	return true;
@@ -278,7 +282,7 @@ bool QuickDC::Update::install(const Package& package, const Installation& here, 
 #elif defined(_WIN32)
 
 bool QuickDC::Update::install(const Package& package, const Installation& here, std::string& why,
-                              bool relaunch)
+                              bool relaunch, const std::string& networkMode)
 {
 	if (here.executable.empty())
 	{
@@ -316,7 +320,8 @@ bool QuickDC::Update::install(const Package& package, const Installation& here, 
 		L" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NORESTARTAPPLICATIONS"
 		+ std::wstring(everyone ? L" /ALLUSERS" : L" /CURRENTUSER")
 		+ L" /DIR=\"" + directory.wstring() + L"\""
-		+ std::wstring(relaunch ? L" /RELAUNCH=1" : L"");
+		+ std::wstring(relaunch ? L" /RELAUNCH=1" : L"")
+		+ (relaunch && !networkMode.empty() ? L" /NETWORKMODE=" + std::wstring(networkMode.begin(), networkMode.end()) : std::wstring());
 
 	STARTUPINFOW startup {};
 	startup.cb = sizeof(startup);
@@ -337,7 +342,7 @@ bool QuickDC::Update::install(const Package& package, const Installation& here, 
 
 #else
 
-bool QuickDC::Update::install(const Package&, const Installation&, std::string& why, bool)
+bool QuickDC::Update::install(const Package&, const Installation&, std::string& why, bool, const std::string&)
 {
 	why = "this platform has no packages to update from";
 	return false;

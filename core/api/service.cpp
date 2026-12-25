@@ -750,6 +750,7 @@ QuickDC::Api::Events::ConnectionMode QuickDC::Api::Service::connectionMode(uint6
 
 	const NetworkModeKeys keys = networkModeKeysInForce(*core.config);
 	told.mode = networkModeInForce(*core.config);
+	told.forRun = core.config->modeForRun().has_value();
 	told.activeMode = keys.activeMode;
 	told.useUpnp = keys.useUpnp;
 	told.forceActive = keys.forceActive;
@@ -763,6 +764,8 @@ void QuickDC::Api::Service::run(const Commands::SetConnectionMode& command)
 	{
 		writing = command.origin;
 		setNetworkMode(*core.config, command.mode, command.useUpnp, command.forceActive);
+		/* The setup's answer is for later runs: one started in a mode stays in it until set up. */
+		if (!Settings::heldForSetup(*core.config)) core.config->setModeForRun(std::nullopt);
 		writing = 0;
 	}
 

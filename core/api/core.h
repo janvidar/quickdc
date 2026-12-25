@@ -16,6 +16,7 @@
 
 #include <atomic>
 #include <functional>
+#include <optional>
 #include <string>
 
 /* The account's own home: where Core() keeps everything it reads and writes. */
@@ -365,6 +366,13 @@ class Core {
 
 			/** A configuration never set up waits for the person (Settings::SetupDone) before anything reaches out. */
 			bool askFirst = false;
+
+			/**
+			 * The connection mode for this run, whatever the configuration says and
+			 * without changing it; until SetConnectionMode chooses another. In force
+			 * before anything connects.
+			 */
+			std::optional<NetworkMode> mode = std::nullopt;
 		};
 
 		/** The client proper, over QUICKDC_HOME; one never set up asks first (Home::askFirst). */

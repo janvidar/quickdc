@@ -813,6 +813,8 @@ struct SettingsSaved {
 struct ConnectionMode {
 	uint64_t request = 0;
 	NetworkMode mode = NetworkMode::Advanced;
+	/** Named when the core was started (Core::Home::mode) and not stored; SetConnectionMode ends it. */
+	bool forRun = false;
 	/** Whether peers are told they may connect here. */
 	bool activeMode = false;
 	bool useUpnp = false;

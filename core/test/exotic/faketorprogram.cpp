@@ -12,7 +12,8 @@
  * the connection, as a Tor that was taken ownership of does.
  *
  * FAKETOR_MODE in the environment says how to misbehave: "exit" exits with
- * status 1 at once; "drop" closes the control connection once bootstrapped.
+ * status 1 at once; "drop" closes the control connection once bootstrapped;
+ * "stuck" gets half way and no further.
  * Its process ID is written to fake.pid beside the data directory.
  *
  * Its SOCKS port carries connections on POSIX, for the net tests' sealed Tor-mode
@@ -534,6 +535,7 @@ class Session : public Samurai::IO::Net::SocketEventHandler, public Samurai::Tim
 			std::string cookieFile;
 			uint16_t socks = 0;
 			bool drop = false;
+			bool stuck = false;
 			/* FAKETOR_UPSTREAM: where onion services are offered, and what makes their keys our own. */
 			std::string upstream;
 		};
@@ -607,6 +609,7 @@ class Session : public Samurai::IO::Net::SocketEventHandler, public Samurai::Tim
 			{
 				send("250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=0 TAG=starting SUMMARY=\"Starting\"\r\n250 OK\r\n");
 				send("650 STATUS_CLIENT NOTICE BOOTSTRAP PROGRESS=50 TAG=loading_descriptors SUMMARY=\"Loading relay descriptors\"\r\n");
+				if (shared.stuck) return;
 				send("650 STATUS_CLIENT NOTICE BOOTSTRAP PROGRESS=100 TAG=done SUMMARY=\"Done\"\r\n");
 				if (shared.drop) later = std::make_unique<Samurai::Timer>(loop, this, std::chrono::milliseconds(200), true);
 				return;
@@ -737,6 +740,7 @@ int main(int argc, char** argv)
 	std::thread(Socks::serve, socks, shared.upstream, log).detach();
 #endif
 	shared.drop = how == "drop";
+	shared.stuck = how == "stuck";
 	Control control(loop, shared);
 	if (!control.listen()) return 4;
 

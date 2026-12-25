@@ -49,11 +49,14 @@ Installation currentInstallation();
  *
  * @param relaunch start the new version once it is in place. On Windows the
  *        installer does that, when it is done.
+ * @param networkMode what to start it with as --network-mode, for a run that was
+ *        started so; empty for none. Without it the new version would connect as
+ *        the settings say.
  * @return false with 'why' saying so, leaving the installation as it was; true
  *         with 'why' filled in where it is in place and could not be started.
  */
 bool install(const Package& package, const Installation& here, std::string& why,
-             bool relaunch = false);
+             bool relaunch = false, const std::string& networkMode = std::string());
 
 }
 }

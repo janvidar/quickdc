@@ -5,6 +5,8 @@
 
 #include "quickdc.h"
 #include "config/preferences.h"
+#include "config/settings.h"
+#include "api/networkmode.h"
 #include <time.h>
 #include <map>
 #include <string>
@@ -178,6 +180,17 @@ void Preferences::erase(const std::string& group, const std::string& key) {
 	changes++;
 
 	listeners.notify([&](PreferencesListener& l) { l.EventSettingChanged(*this, group, key, nullptr); });
+}
+
+void Preferences::setModeForRun(std::optional<NetworkMode> mode) {
+	if (runMode == mode) return;
+	runMode = mode;
+
+	/* The store holds what it held, and that is what is told; what is in force is what changed. */
+	const std::string group = Settings::ConnectionMode.group;
+	const std::string key = Settings::ConnectionMode.key;
+	const std::string* stored = find(group, key);
+	listeners.notify([&](PreferencesListener& l) { l.EventSettingChanged(*this, group, key, stored); });
 }
 
 bool Preferences::haveSetting(const std::string& group, const std::string& key) const {

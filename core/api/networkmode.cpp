@@ -129,6 +129,7 @@ QuickDC::NetworkMode QuickDC::storedNetworkMode(const QuickDC::Preferences& conf
 
 QuickDC::NetworkMode QuickDC::networkModeInForce(const QuickDC::Preferences& config)
 {
+	if (const auto named = config.modeForRun()) return *named;
 	if (config.haveSetting(GROUP, MODE)) return storedNetworkMode(config);
 
 	return config.peekBool(GROUP, ACTIVE, false) ? NetworkMode::Advanced

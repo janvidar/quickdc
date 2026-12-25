@@ -1096,7 +1096,7 @@ struct Fields {
 	Out operator()(const Ev::ConnectionMode& e) const
 	{
 		return {"ConnectionMode", {
-			{"request", e.request}, {"mode", name(e.mode)}, {"activeMode", e.activeMode},
+			{"request", e.request}, {"mode", name(e.mode)}, {"forRun", e.forRun}, {"activeMode", e.activeMode},
 			{"useUpnp", e.useUpnp}, {"forceActive", e.forceActive},
 			{"reachabilityServer", e.reachabilityServer}}};
 	}

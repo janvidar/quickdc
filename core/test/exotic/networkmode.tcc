@@ -398,3 +398,30 @@ EXO_TEST(networkmode_advanced_takes_the_choices_it_is_given,
 	EXO_ASSERT(!prefs.peekBool("Network", "Force active mode", true));
 	return 1;
 });
+
+/* A mode for the run is acted on and never stored, whatever else is written meanwhile. */
+EXO_TEST(networkmode_a_mode_for_the_run_is_in_force_and_not_stored,
+{
+	ModeConf conf;
+	EXO_ASSERT(conf.write("[Network]\nMode=automatic\nActive mode=true\nUseUPnP=true\n"));
+	{
+		QuickDC::Preferences prefs(conf.path);
+		prefs.setModeForRun(NetworkMode::Tor);
+		EXO_ASSERT(QuickDC::networkModeInForce(prefs) == NetworkMode::Tor);
+		EXO_ASSERT(!QuickDC::networkModeKeysInForce(prefs).activeMode);
+		EXO_ASSERT(!QuickDC::networkModeKeysInForce(prefs).useUpnp);
+		EXO_ASSERT(QuickDC::storedNetworkMode(prefs) == NetworkMode::Automatic);
+		prefs.setString("User", "Nickname", "other");
+	}
+
+	QuickDC::Preferences again(conf.path);
+	EXO_ASSERT(again.peekString("User", "Nickname", "") == "other");
+	EXO_ASSERT(QuickDC::networkModeInForce(again) == NetworkMode::Automatic);
+	EXO_ASSERT(again.peekBool("Network", "UseUPnP", false));
+
+	again.setModeForRun(NetworkMode::Passive);
+	EXO_ASSERT(QuickDC::networkModeInForce(again) == NetworkMode::Passive);
+	again.setModeForRun(std::nullopt);
+	EXO_ASSERT(QuickDC::networkModeInForce(again) == NetworkMode::Automatic);
+	return 1;
+});
