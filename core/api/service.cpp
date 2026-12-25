@@ -2045,10 +2045,15 @@ void QuickDC::Api::Service::run(const Commands::RequestHistory& command)
 {
 	Events::HistoryRestored restored{command.hub, command.conversation, {}};
 
+	/* An address with a keyprint in it is the same hub's, and filed without. */
+	const std::string canonical = canonicalHubUrl(command.hubUrl);
+	const Samurai::IO::Net::URL parsed(canonical);
+	const std::string filed = parsed.isValid() ? Hub::addressOf(parsed) : canonical;
+
 	if (core.chat && command.limit > 0)
 	{
 		const std::vector<ChatArchive::Line> found = core.chat->tail(
-			command.hubUrl.c_str(), command.conversation.c_str(),
+			filed, command.conversation.c_str(),
 			static_cast<size_t>(command.limit));
 
 		restored.lines.reserve(found.size());

@@ -14,6 +14,7 @@
 #include "quickdc.h"
 #include "api/core.h"
 #include "api/protocol.h"
+#include "chat/archive.h"
 #include "config/preferences.h"
 #include "network/downloadqueue.h"
 
@@ -114,8 +115,8 @@ class Recorder : public QuickDC::Api::EventSink {
 /* A scratch core whose loop runs on a thread of its own for as long as this lives. */
 class Running {
 	public:
-		explicit Running(const std::string& queue = std::string())
-			: core(new QuickDC::Core(cfg, ses, queue))
+		explicit Running(const std::string& queue = std::string(), const std::string& chat = std::string())
+			: core(new QuickDC::Core(cfg, ses, queue, chat))
 		{
 			std::mutex mutex;
 			std::condition_variable started;
@@ -361,6 +362,63 @@ EXO_TEST(service_opening_a_hub_records_a_visit,
 	EXO_ASSERT(recorder.waitForEvent<Ev::RecentHubs>([](const Ev::RecentHubs& e) { return e.hubs.empty(); }));
 
 	running.onCore([&] { subscription.reset(); });
+	return 1;
+});
+
+/* What was said is kept under the hub's bare address, and asked for by the one it was opened with. */
+EXO_TEST(service_history_is_found_whatever_the_hubs_address_carries,
+{
+	namespace Ev = QuickDC::Api::Events;
+
+	const std::string dir = scratch("chat");
+	{
+		QuickDC::ChatArchive::Line line;
+		line.time = 1000;
+		line.nick = "alice";
+		line.source = "ALICE";
+		line.text = "hello";
+		QuickDC::ChatArchive archive(dir);
+		EXO_ASSERT(archive.append("adcs://hub.example.org:1511", "", line));
+		line.privateMessage = true;
+		EXO_ASSERT(archive.append("adcs://hub.example.org:1511", "ALICE", line));
+		EXO_ASSERT(archive.append("dchub://hub.example.org:411", "", line));
+	}
+
+	{
+		Running running("", dir);
+		Recorder recorder;
+		QuickDC::Subscription subscription;
+		running.onCore([&] { subscription = running.core->subscribe(&recorder); });
+
+		const char* same[] = {
+			"adcs://hub.example.org:1511",
+			"adcs://hub.example.org:1511/",
+			"adcs://hub.example.org:1511/?kp=SHA256/AAAABBBBCCCCDDDDEEEEFFFFGGGGHHHHIIIIJJJJKKKKLLLLMMMM",
+			" adcs://hub.example.org:1511/?kp=SHA256/AAAA ",
+			"hub.example.org",
+			"dchub://hub.example.org",
+		};
+		uint64_t handle = 0;
+		for (const char* url : same)
+		{
+			handle++;
+			EXO_ASSERT(running.core->submit(QuickDC::Api::Commands::RequestHistory{handle, url, "", 10}));
+			const std::optional<Ev::HistoryRestored> found = recorder.waitForEvent<Ev::HistoryRestored>(
+				[&](const Ev::HistoryRestored& e) { return e.hub == handle; });
+			EXO_ASSERT(found.has_value());
+			if (found) EXO_ASSERT_EQ_INT(found->lines.size(), 1);
+		}
+
+		EXO_ASSERT(running.core->submit(QuickDC::Api::Commands::RequestHistory{99, same[2], "ALICE", 10}));
+		const std::optional<Ev::HistoryRestored> dm = recorder.waitForEvent<Ev::HistoryRestored>(
+			[](const Ev::HistoryRestored& e) { return e.hub == 99; });
+		EXO_ASSERT(dm.has_value());
+		if (dm) EXO_ASSERT_EQ_INT(dm->lines.size(), 1);
+
+		running.onCore([&] { subscription.reset(); });
+	}
+
+	std::filesystem::remove_all(dir);
 	return 1;
 });
 

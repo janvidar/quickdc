@@ -54,12 +54,7 @@ QuickDC::Hub::Hub(Core& core_, HubListener* listener_, Samurai::IO::Net::URL* ur
 	 * user typed, and a FileSource stores only "{scheme}://{host}:{port}", so
 	 * the two would not compare equal without this.
 	 */
-	std::string canonical = url->getScheme();
-	canonical += "://";
-	canonical += url->getHost().toString();
-	canonical += ":";
-	canonical += std::to_string(url->getPort());
-	canonicalUrl = strdup(canonical.c_str());
+	canonicalUrl = strdup(addressOf(*url).c_str());
 
 	if (manager) manager->add(this);
 }
@@ -319,6 +314,11 @@ bool QuickDC::Hub::connectUserByClientID(const char* cid, const char* token)
 
 	session->sendConnectionRequest(u, token);
 	return true;
+}
+
+std::string QuickDC::Hub::addressOf(const Samurai::IO::Net::URL& url)
+{
+	return std::string(url.getScheme()) + "://" + url.getHost().toString() + ":" + std::to_string(url.getPort());
 }
 
 const char* QuickDC::Hub::getUrl() const

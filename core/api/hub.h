@@ -610,6 +610,13 @@ class Hub
 		const char* getUrl() const;
 
 		/**
+		 * The getUrl() of a hub opened at this address: without the keyprint or the
+		 * path it may carry. What a hub's transcripts are filed under, so whoever
+		 * looks for them has to ask with this and not with the address as typed.
+		 */
+		static std::string addressOf(const Samurai::IO::Net::URL& url);
+
+		/**
 		 * Whether the traffic to this hub is encrypted, right now.
 		 *
 		 * False when there is no session, which is also the honest answer: there
