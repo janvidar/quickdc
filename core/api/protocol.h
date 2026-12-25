@@ -1011,7 +1011,8 @@ struct HubAuthenticate { HubHandle hub = 0; };
  * A hub sent the session elsewhere. 'address' is a host on NMDC, and on ADC the
  * address the hub gave, whole. Where 'followed', the session is connecting to
  * 'url' under the same handle and every later event names that hub; where not,
- * 'why' says why: SetHubPolicy said not to, the address is not one, it leads to
+ * 'why' says why: SetHubPolicy said not to, and 'url' is where it leads, for the
+ * user to be asked; or, with no 'url', the address is not one, it leads to
  * the other protocol or from adcs to adc, or to a hub this connection has
  * already been sent from or past QUICKDC_HUB_MAX_REDIRECTS of them.
  */

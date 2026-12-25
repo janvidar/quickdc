@@ -483,7 +483,6 @@ QuickDC::RedirectRefusal QuickDC::Hub::judgeRedirect(const std::string& from, co
                                                      std::string& target)
 {
 	target.clear();
-	if (!follow) return RedirectRefusal::Policy;
 	if (!address || !*address) return RedirectRefusal::Invalid;
 
 	const std::string fromScheme = lowered(Samurai::IO::Net::URL(from).getScheme());
@@ -513,7 +512,7 @@ QuickDC::RedirectRefusal QuickDC::Hub::judgeRedirect(const std::string& from, co
 	if (visited.size() > QUICKDC_HUB_MAX_REDIRECTS) return RedirectRefusal::Loop;
 
 	target = going;
-	return RedirectRefusal::None;
+	return follow ? RedirectRefusal::None : RedirectRefusal::Policy;
 }
 
 void QuickDC::Hub::onRedirect(const char* address, uint16_t port)

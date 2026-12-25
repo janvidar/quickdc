@@ -614,11 +614,12 @@ class QuickDC::Api::Service::HubSession final : public QuickDC::Hub, public Quic
 			owner.publish(Events::HubDescription{handle, text(description)});
 		}
 
-		void EventHubRedirect(const char* address, uint16_t port, const char* following,
+		void EventHubRedirect(const char* address, uint16_t port, const char* leads,
 		                      QuickDC::RedirectRefusal why) override
 		{
-			const std::string to = text(following);
-			if (!to.empty())
+			const std::string to = text(leads);
+			const bool followed = why == QuickDC::RedirectRefusal::None;
+			if (followed)
 			{
 				if (owner.boards)
 				{
@@ -631,7 +632,7 @@ class QuickDC::Api::Service::HubSession final : public QuickDC::Hub, public Quic
 					owner.publish(owner.recentHubs(0));
 				}
 			}
-			owner.publish(Events::HubRedirect{handle, text(address), port, !to.empty(), to, converted(why)});
+			owner.publish(Events::HubRedirect{handle, text(address), port, followed, to, converted(why)});
 		}
 
 		void EventHubAutenticate() override

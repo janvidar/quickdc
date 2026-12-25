@@ -404,10 +404,10 @@ class HubListener
 	/**
 	 * The hub has sent this session to another hub.
 	 * @param address   what the hub said: ADC's address whole, NMDC's host
-	 * @param following the address now being connected to, empty where it is not
-	 * @param why       why not, where it is not
+	 * @param leads     the hub's address it leads to, empty where it is not one to go to
+	 * @param why       why it is not being connected to; None where it is
 	 */
-	virtual void EventHubRedirect(const char* address, uint16_t port, const char* following,
+	virtual void EventHubRedirect(const char* address, uint16_t port, const char* leads,
 	                              RedirectRefusal why) = 0;
 	
 	/**
@@ -510,7 +510,8 @@ class Hub
 
 		/**
 		 * Where a redirect from 'from' leads, as a hub's canonical address, or why
-		 * it is not followed. 'visited' is where this connection has been sent
+		 * it is not followed; Policy, where only 'follow' is in the way, has the
+		 * address too. 'visited' is where this connection has been sent
 		 * already, the address it was opened at first: a hub may hand a client
 		 * across only to the same protocol, never from adcs to adc, and not back
 		 * to anywhere it has been.

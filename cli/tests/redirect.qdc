@@ -36,9 +36,9 @@ preset application Network Bind6 ""
 @a wait UserUpdated hub=hub user.nick=carol
 @a wait UserUpdated hub=hub user.nick=dave
 
-# Not followed by a session whose policy says not to.
+# Not followed by a session whose policy says not to, which is told where it leads.
 @a redirect hub dave adc://127.0.0.1:${PORT_B} over there
-@d wait HubRedirect hub=hub address=adc://127.0.0.1:${PORT_B} followed=false why=Policy url=""
+@d wait HubRedirect hub=hub address=adc://127.0.0.1:${PORT_B} followed=false why=Policy url=adc://127.0.0.1:${PORT_B}
 @d wait HubNetStatus hub=hub status=Disconnected
 
 # Back to the hub it is on is a loop, followed or not.

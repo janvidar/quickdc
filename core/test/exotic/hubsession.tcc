@@ -150,7 +150,7 @@ class Listener : public QuickDC::HubListener
 
 		std::vector<StatusHub> statuses;
 		std::string redirectedTo;
-		std::string redirectFollowing;
+		std::string redirectLeads;
 		QuickDC::RedirectRefusal redirectRefusal = QuickDC::RedirectRefusal::None;
 		uint16_t redirectedPort = 0;
 
@@ -217,12 +217,12 @@ class Listener : public QuickDC::HubListener
 		void EventHubDescription(const char* description) override
 		{ hubDescription = description ? description : ""; }
 
-		void EventHubRedirect(const char* address, uint16_t port, const char* following,
+		void EventHubRedirect(const char* address, uint16_t port, const char* leads,
 		                      QuickDC::RedirectRefusal why) override
 		{
 			redirectedTo = address ? address : "";
 			redirectedPort = port;
-			redirectFollowing = following ? following : "";
+			redirectLeads = leads ? leads : "";
 			redirectRefusal = why;
 		}
 		void EventHubAutenticate() override { authRequested = true; }
@@ -1359,8 +1359,8 @@ EXO_TEST(hubsession_a_qui_naming_this_session_with_an_address_is_a_redirect,
 	EXO_ASSERT(s.listener.redirectedTo == "adc://127.0.0.2:4111");
 	EXO_ASSERT(s.listener.redirectedPort == 4111);
 
-	/* Nobody asked for redirects to be followed, so this one is not. */
-	EXO_ASSERT(s.listener.redirectFollowing.empty());
+	/* Nobody asked for redirects to be followed, so this one is not, and where it leads is told. */
+	EXO_ASSERT(s.listener.redirectLeads == "adc://127.0.0.2:4111");
 	EXO_ASSERT(s.listener.redirectRefusal == QuickDC::RedirectRefusal::Policy);
 	return 1;
 });
@@ -1382,7 +1382,14 @@ EXO_TEST(hubsession_a_redirect_is_followed_only_where_it_is_safe_to,
 	EXO_ASSERT(to == "dchub://b.example:413");
 
 	EXO_ASSERT(QuickDC::Hub::judgeRedirect("adc://a.example:1511", "adc://b.example:1512", 1512, false, none, to) == R::Policy);
+	EXO_ASSERT(to == "adc://b.example:1512");
+
+	/* What is wrong with it is said also where it would not have been followed anyway. */
+	EXO_ASSERT(QuickDC::Hub::judgeRedirect("adcs://a.example:1511", "adc://b.example:1512", 1512, false, none, to) == R::Downgrade);
 	EXO_ASSERT(to.empty());
+	EXO_ASSERT(QuickDC::Hub::judgeRedirect("adc://a.example:1511", "adc://a.example:1511", 1511, false, none, to) == R::Loop);
+	EXO_ASSERT(QuickDC::Hub::judgeRedirect("adc://a.example:1511", "", 0, false, none, to) == R::Invalid);
+
 	EXO_ASSERT(QuickDC::Hub::judgeRedirect("adcs://a.example:1511", "adc://b.example:1512", 1512, true, none, to) == R::Downgrade);
 	EXO_ASSERT(QuickDC::Hub::judgeRedirect("adc://a.example:1511", "dchub://b.example:411", 411, true, none, to) == R::OtherProtocol);
 	EXO_ASSERT(QuickDC::Hub::judgeRedirect("dchub://a.example:411", "adc://b.example:1511", 1511, true, none, to) == R::OtherProtocol);
