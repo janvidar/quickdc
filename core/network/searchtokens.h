@@ -91,7 +91,7 @@ class SearchTokens
 		std::string replyKey(const char* token) const;
 
 		/**
-		 * The message a sealed datagram carries, tried against the key of every
+		 * The ADC message a sealed datagram carries, tried against the key of every
 		 * search still remembered, or nothing when it answers none of them.
 		 */
 		std::optional<std::string> open(std::span<const uint8_t> datagram) const;

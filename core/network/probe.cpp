@@ -301,7 +301,7 @@ void QuickDC::ProtocolProbe::probeDatagram(QuickDC::Core& core, Samurai::IO::Net
 			sealed[n] = static_cast<uint8_t>(buffer->at(n));
 
 		std::optional<std::string> message = core.searchTokens->open(sealed);
-		if (message && QuickDC::identifyDatagram(message->data(), message->size()) == Protocol::ADC) {
+		if (message) {
 			Samurai::IO::Net::DatagramPacket opened(reinterpret_cast<const uint8_t*>(message->data()), message->size());
 			opened.setAddress(packet->getAddress());
 			ADC::DatagramHandler::onDatagram(core, socket, &opened);

@@ -56,7 +56,8 @@ std::optional<std::string> seal(const Key& key, std::string_view message);
 
 /**
  * The message a sealed datagram carries, or nothing when 'key' is not the one
- * it was sealed with - which shows as padding that does not check out.
+ * it was sealed with - which shows as padding that does not check out. A wrong
+ * key passes that about once in 256, so what it gives still has to be looked at.
  */
 std::optional<std::string> open(const Key& key, std::span<const uint8_t> datagram);
 

@@ -290,6 +290,35 @@ EXO_TEST(searchtokens_every_search_has_a_key_of_its_own,
 	return 1;
 });
 
+/*
+ * A wrong key passes the padding check about once in 256 tries. With 31 newer
+ * searches tried first, 64 answers meet about eight such keys: none may stand in
+ * the way of the right one.
+ */
+EXO_TEST(searchtokens_an_answer_opens_past_every_newer_search,
+{
+	QuickDC::SearchTokens tokens;
+	const std::string token = tokens.issue();
+	while (tokens.outstanding() < QUICKDC_SEARCH_TOKENS_REMEMBERED) tokens.issue();
+
+	const std::optional<QuickDC::SUDP::Key> key =
+		QuickDC::SUDP::parseKey(tokens.replyKey(token.c_str()));
+	EXO_ASSERT(key.has_value());
+
+	const std::string message = "URES AAAA FNfile.txt SI100 SL1 TO" + token + "\n";
+	int lost = 0;
+	for (int n = 0; n < 64; n++)
+	{
+		const std::optional<std::string> sealed = QuickDC::SUDP::seal(*key, message);
+		EXO_ASSERT(sealed.has_value());
+		const std::optional<std::string> opened = tokens.open(
+			std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(sealed->data()), sealed->size()));
+		if (!opened || *opened != message) lost++;
+	}
+	EXO_ASSERT_EQ_INT(lost, 0);
+	return 1;
+});
+
 /* An answer sealed with a search's key opens, for as long as the search is remembered. */
 EXO_TEST(searchtokens_an_answer_sealed_for_a_search_opens,
 {

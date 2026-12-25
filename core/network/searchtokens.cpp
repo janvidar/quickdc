@@ -4,6 +4,7 @@
  */
 
 #include "network/searchtokens.h"
+#include "network/probe.h"
 #include "debug/dbg.h"
 
 #include <samurai/util/base32.h>
@@ -119,7 +120,10 @@ std::optional<std::string> QuickDC::SearchTokens::open(std::span<const uint8_t> 
 	for (auto it = tokens.rbegin(); it != tokens.rend(); ++it)
 	{
 		if (!it->key) continue;
-		if (std::optional<std::string> message = SUDP::open(*it->key, datagram))
+		std::optional<std::string> message = SUDP::open(*it->key, datagram);
+
+		/* The padding alone passes for a wrong key now and then, and what that opens is noise. */
+		if (message && identifyDatagram(message->data(), message->size()) == Protocol::ADC)
 			return message;
 	}
 	return std::nullopt;
