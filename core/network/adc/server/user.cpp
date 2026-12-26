@@ -71,7 +71,8 @@ static std::string peerAddress(const Samurai::IO::Net::Socket* socket)
  * family back at them.
  *
  * The wildcard is a request rather than a claim: a client that does not know
- * where it is says so, and the hub fills in what it sees.
+ * where it is says so, and the hub fills in what it sees. An empty field claims
+ * nothing: it withdraws what was announced before, and is passed on as it is.
  */
 #define INF_CHECK_ADDRESS(CMD, SOCKET, HUB, FIELD, PORTFIELD, VERSION, ANY) { \
 	const Samurai::IO::Net::InetAddress* actualIP = SOCKET->getAddress(); \
@@ -82,6 +83,8 @@ static std::string peerAddress(const Samurai::IO::Net::Socket* socket)
 		if (!sameFamily) { \
 			/* No address of this family to compare against, nor to substitute. */ \
 			CMD->removeArgument(FIELD, 2); \
+		} else if (!*CMD->getArgument(FIELD, 2)) { \
+			/* Withdrawn. */ \
 		} else if (ip == any) { \
 			CMD->removeArgument(FIELD, 2); \
 			CMD->addArgument(FIELD, actualIP->toString()); \
@@ -99,7 +102,8 @@ static std::string peerAddress(const Samurai::IO::Net::Socket* socket)
 	if (CMD->haveArgument(PORTFIELD, 2)) { \
 		char* str_port = CMD->getArgument(PORTFIELD, 2); \
 		int port = Samurai::Util::Convert::to_int32(str_port); \
-		if (!sameFamily || port <= 0 || port > 65535) { \
+		const bool withdrawn = !*str_port; \
+		if (!sameFamily || (!withdrawn && (port <= 0 || port > 65535))) { \
 			CMD->removeArgument(PORTFIELD, 2); \
 			if (sameFamily) { \
 				ADC::Command* x_cmd = new ADC::Command(FOURCC('I','S','T','A')); \

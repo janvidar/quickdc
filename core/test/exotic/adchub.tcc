@@ -1673,6 +1673,38 @@ EXO_TEST(adchub_a_refusal_has_the_code_and_the_flag_adc_gives_it,
 	return 1;
 });
 
+/* An empty field takes back what was said, as a client does that can no longer be reached:
+   nothing to refuse, and everybody else has to hear of it. */
+EXO_TEST(adchub_an_endpoint_can_be_withdrawn,
+{
+	Server s;
+	if (!s.listen()) EXO_SKIP("could not listen on a loopback port");
+
+	Client alice;
+	Client bob;
+	EXO_ASSERT(alice.connect(s.port()) && alice.login(makeIdentity(27), "alice"));
+	EXO_ASSERT(bob.connect(s.port()) && bob.login(makeIdentity(28), "bob"));
+
+	std::string line;
+	alice.send("BINF " + alice.sid + " I4127.0.0.1 U41511 DEreachable");
+	do EXO_ASSERT(bob.waitFor("BINF", line)); while (line.find("DEreachable") == std::string::npos);
+	EXO_ASSERT(line.find(" U41511") != std::string::npos);
+
+	alice.send("BINF " + alice.sid + " I4 U4 DEpassive");
+	do EXO_ASSERT(bob.waitFor("BINF", line)); while (line.find("DEpassive") == std::string::npos);
+	EXO_ASSERT((line + " ").find(" U4 ") != std::string::npos);
+	EXO_ASSERT((line + " ").find(" I4 ") != std::string::npos);
+	do EXO_ASSERT(alice.waitFor("BINF", line)); while (line.find("DEpassive") == std::string::npos);
+	EXO_ASSERT(!alice.sawLine({"ISTA 143"}));
+	EXO_ASSERT(!alice.sawLine({"ISTA 146"}));
+
+	/* A port that is there and is none is refused as before. */
+	alice.send("BINF " + alice.sid + " U40");
+	EXO_ASSERT(alice.waitFor("ISTA", line));
+	EXO_ASSERT(line.compare(0, 8, "ISTA 143") == 0);
+	return 1;
+});
+
 /* A connection that has gone is found out by writing to it, and the user is still being
    sent to then: they go afterwards, and the others hear of it once. */
 EXO_TEST(adchub_a_user_whose_connection_is_gone_outlives_the_write_that_finds_out,
