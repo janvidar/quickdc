@@ -13,10 +13,12 @@
 #include <memory>
 #include <optional>
 #include "api/chatstate.h"
+#include "api/usercommand.h"
 #include "network/peeraddress.h"
 #include <stdint.h>
 #include <string>
 #include <time.h>
+#include <vector>
 
 namespace Samurai { namespace IO { namespace Net { class Socket; } } }
 
@@ -82,6 +84,17 @@ class HubSession {
 		 * is doing in the conversation. Silent where nobody would understand it.
 		 */
 		virtual void sendChatState(const User* user, ChatState state) { (void) user; (void) state; }
+
+		/**
+		 * Send the hub what a user command it offered says, about 'user' where that is
+		 * not null, with 'answers' to its questions.
+		 *
+		 * @return false where what it comes to is nothing this client may send, and
+		 *         nothing was.
+		 */
+		virtual bool sendUserCommand(const std::string& text, const User* user,
+		                             const std::vector<std::string>& answers)
+		{ (void) text; (void) user; (void) answers; return false; }
 
 		/**
 		 * Kick a user, saying 'message' where it is not null, and keep them out for

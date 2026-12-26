@@ -53,6 +53,7 @@ set(QUICKDC_EXOTIC_TESTS
     transfer.tcc
     users.tcc
     adccommand.tcc
+    usercommands.tcc
     filelist.tcc
     queue.tcc
     acl.tcc

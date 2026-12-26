@@ -324,6 +324,30 @@ Step parseTyping(const Line& line)
 	});
 }
 
+/* The number is UserCommandOffered's; "-" is the hub itself. */
+Step parseUserCommand(const Line& line)
+{
+	line.expect(3, 64);
+	const std::string number = line.args[1];
+	const std::string who = line.args[2] == "-" ? std::string() : line.args[2];
+	const std::vector<std::string> answers(line.args.begin() + 3, line.args.end());
+	const std::string core = line.requireCore();
+
+	return onHub(line, line.args[0], [core, number, who, answers](Session& session, Api::HubHandle hub) {
+		Cmd::RunUserCommand command;
+		command.hub = hub;
+		command.command = std::strtoull(session.expand(number).c_str(), nullptr, 10);
+		command.answers = answers;
+		if (const auto user = who.empty() ? std::nullopt : session.user(core, hub, who))
+		{
+			command.userId = user->id;
+			command.sourceId = user->sourceId;
+		}
+		else command.userId = who;
+		return Api::Command(command);
+	});
+}
+
 Step parsePassword(const Line& line)
 {
 	line.expect(2, 2);
@@ -1426,6 +1450,7 @@ const std::vector<QuickDC::Cli::Verb>& QuickDC::Cli::verbs()
 		{"chat-md",    "chat-md <hub> <markdown...>",                        parseChatMarkdown},
 		{"pm",         "pm <hub> <nick|id> <text...>",                       parsePrivate},
 		{"typing",     "typing <hub> <composing|paused|active|inactive|gone> [nick|id]", parseTyping},
+		{"user-command", "user-command <hub> <number> <nick|id|-> [answer...]", parseUserCommand},
 		{"password",   "password <hub> <password>",                          parsePassword},
 		{"file",       "file <path> <size>[k|M|G] [seed]",                   parseFile, true},
 		{"share",      "share <directory> [as <name>]",                      parseShare, true},

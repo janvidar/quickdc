@@ -207,6 +207,14 @@ class HubListener
 	{ (void) user; (void) direct; (void) state; }
 
 	/**
+	 * The hub offers a user command (UCMD), 'text' being what it sends with the
+	 * keywords still in it, or takes back every one of that name.
+	 */
+	virtual void EventUserCommand(const char* name, unsigned contexts, const char* text, bool separator)
+	{ (void) name; (void) contexts; (void) text; (void) separator; }
+	virtual void EventUserCommandWithdrawn(const char* name) { (void) name; }
+
+	/**
 	 * A line of main chat said while this client was away, which the hub replayed
 	 * under HIS0. Reported only where it was not already written down.
 	 *

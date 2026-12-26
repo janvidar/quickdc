@@ -182,6 +182,16 @@ class Listener : public QuickDC::HubListener
 		void EventChatState(const QuickDC::User* user, bool direct, QuickDC::ChatState state) override
 		{ chatStates.emplace_back(user->getNick(), direct, state); }
 
+		/** Name, contexts, text and separator, and the names taken back. */
+		std::vector<std::tuple<std::string, unsigned, std::string, bool> > userCommands;
+		std::vector<std::string> withdrawnCommands;
+
+		void EventUserCommand(const char* name, unsigned contexts, const char* text, bool separator) override
+		{ userCommands.emplace_back(name, contexts, text, separator); }
+
+		void EventUserCommandWithdrawn(const char* name) override
+		{ withdrawnCommands.push_back(name); }
+
 		void EventHubMessage(const char*, const char* message, bool,
 			bool richText, uint64_t) override
 		{
@@ -6516,5 +6526,76 @@ EXO_TEST(hubsession_a_hub_that_refuses_typing_is_told_no_more,
 	std::string line;
 	EXO_ASSERT(s.hub.nextRequest(line));
 	EXO_ASSERT(line == "BMSG AAAA hello");
+	return 1;
+});
+
+/* Offered without UCMD in the hub's own SUP, which few hubs name although they send these. */
+EXO_TEST(hubsession_a_hub_offers_user_commands_and_takes_them_back,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready);
+
+	std::string sup;
+	EXO_ASSERT(s.hub.nextLine(sup));
+	EXO_ASSERT(sup.find(" ADUCMD") != std::string::npos);
+	EXO_ASSERT(sup.find(" ADUCM0") != std::string::npos);
+
+	/* A name that starts as a flag does, and one with neither text nor contexts. */
+	s.say("ICMD TThe\\shub/Kick TTHMSG\\s+kick\\\\s%[userNI]\\n CT2");
+	s.say("ICMD Line CT3 SP1");
+	s.say("ICMD Bare");
+	s.say("ICMD Line RM1");
+	EXO_ASSERT(pump([&] { return !s.listener.withdrawnCommands.empty(); }));
+
+	EXO_ASSERT_EQ_UINT(s.listener.userCommands.size(), 3u);
+	EXO_ASSERT(s.listener.userCommands[0]
+		== std::make_tuple(std::string("TThe hub/Kick"), 2u, std::string("HMSG +kick\\s%[userNI]\n"), false));
+	EXO_ASSERT(s.listener.userCommands[1] == std::make_tuple(std::string("Line"), 3u, std::string(), true));
+	EXO_ASSERT(s.listener.userCommands[2] == std::make_tuple(std::string("Bare"), 0u, std::string(), false));
+	EXO_ASSERT(s.listener.withdrawnCommands[0] == "Line");
+	return 1;
+});
+
+EXO_TEST(hubsession_a_user_command_is_sent_with_its_keywords_replaced,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready);
+	EXO_ASSERT(s.login());
+	s.say("BINF BBBB NIbob\\sthe\\\\builder I4192.0.2.7 SS42");
+	EXO_ASSERT(pump([&] { return s.session->getUser("BBBB") != nullptr; }));
+	const QuickDC::User* bob = s.session->getUser("BBBB");
+
+	EXO_ASSERT(s.session->sendUserCommand(
+		"HMSG +kick\\s%[userNI]\\s%[line:Why]\nDMSG %[mySID] %[userSID] %[userI4]/%[userSS]/%[hubNI] PM%[mySID]\n",
+		bob, {"two words\nHQUI"}));
+
+	std::string line;
+	EXO_ASSERT(s.hub.nextRequest(line));
+	EXO_ASSERT(line == "HMSG +kick\\sbob\\sthe\\\\builder\\stwo\\swords\\nHQUI");
+	EXO_ASSERT(s.hub.nextRequest(line));
+	EXO_ASSERT(line == "DMSG AAAA BBBB 192.0.2.7/42/TestHub PMAAAA");
+	return 1;
+});
+
+/* In nobody else's name, nothing that is not for a hub, never the private ID, and none of it if not all. */
+EXO_TEST(hubsession_a_user_command_can_only_send_what_this_client_may,
+{
+	Session s;
+	if (!s.hub.listening) EXO_SKIP("could not listen on a loopback port");
+	EXO_ASSERT(s.ready);
+	EXO_ASSERT(s.login());
+
+	EXO_ASSERT(!s.session->sendUserCommand("HMSG first\nBMSG BBBB forged\n", nullptr, {}));
+	EXO_ASSERT(!s.session->sendUserCommand("IMSG hello\n", nullptr, {}));
+	EXO_ASSERT(!s.session->sendUserCommand("CMSG hello\n", nullptr, {}));
+	EXO_ASSERT(!s.session->sendUserCommand("+kick bob", nullptr, {}));
+	EXO_ASSERT(!s.session->sendUserCommand("\n", nullptr, {}));
+	EXO_ASSERT(s.session->sendUserCommand("HMSG [%[myPD]%[userNI]]", nullptr, {}));
+
+	std::string line;
+	EXO_ASSERT(s.hub.nextRequest(line));
+	EXO_ASSERT(line == "HMSG []");
 	return 1;
 });

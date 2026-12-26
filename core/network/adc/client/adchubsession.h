@@ -109,6 +109,8 @@ class HubSession :
 		                            bool richText = false) override;
 		void sendChatMessage(const char*, bool richText = false) override;
 		void sendChatState(const QuickDC::User* user, QuickDC::ChatState state) override;
+		bool sendUserCommand(const std::string& text, const QuickDC::User* user,
+		                     const std::vector<std::string>& answers) override;
 		void sendAdminUserKick(const QuickDC::User*, const char* message, int64_t banSeconds) override;
 		bool supportsBans() const override { return true; }
 		void sendAdminUserRedirect(const QuickDC::User*, const char*, const char*) override;
@@ -236,6 +238,10 @@ class HubSession :
 
 		/** TPN: what 'from' is doing in main chat, or in the private conversation with us. */
 		void onChatState(const char* from, bool direct, QuickDC::ChatState state);
+
+		/** CMD: the hub offers a user command, or takes back every one of that name. */
+		void onUserCommand(const char* name, int contexts, const char* text, bool separator);
+		void onUserCommandWithdrawn(const char* name);
 		void onRequestPasword(char* token);
 
 		/**

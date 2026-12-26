@@ -148,6 +148,7 @@ class Service : private DropCheckListener, private Share::AttachmentListener,
 		void run(const Commands::SendChat& command);
 		void run(const Commands::SendPrivateChat& command);
 		void run(const Commands::SendChatState& command);
+		void run(const Commands::RunUserCommand& command);
 		void run(const Commands::SendPassword& command);
 		void run(const Commands::RequestHistory& command);
 		void run(const Commands::SubscribeBoard& command);

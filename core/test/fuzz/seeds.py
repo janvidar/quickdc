@@ -61,6 +61,7 @@ lines = [
     "DCTM AAAC AAAB ADC/1.0 55 tok", "DRCM AAAC AAAB ADC/1.0 tok", "DNAT AAAC AAAB ADC/1.0 5 t",
     "DRNT AAAC AAAB ADC/1.0 5 t", "BINF AAAC DEfoo AW1 CT4 KPSHA256/ABC", "IINF NIx DEy VEz", "ISID AAAB",
     "DSTA AAAC AAAB 142 x TOt PRADC/1.0",
+    "ICMD Hub/Kick CT2 TTHMSG\\s+kick\\\\s%[userNI]\\\\s%[line:Why/0/spam/a//b]\\n", "ICMD Hub/- CT3 SP1", "ICMD Hub/Kick RM1",
 ]
 write("adc_client", [p + s for s in lines for p in "01"] + ["1" + "\n".join(lines)]
       + ["1" + s for s in adc if s[0] in "IBDEF"][:200],

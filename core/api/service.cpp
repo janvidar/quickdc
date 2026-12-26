@@ -27,6 +27,7 @@
 #include "chat/chatmedia.h"
 #include "api/huburl.h"
 #include "network/user.h"
+#include "network/usercommands.h"
 #include "share/searchresult.h"
 #include "share/dcfilelist.h"
 #include "share/searchrequest.h"
@@ -364,6 +365,26 @@ class QuickDC::Api::Service::HubSession final : public QuickDC::Hub, public Quic
 			sendChatState(user, state);
 		}
 
+		void runUserCommand(const Commands::RunUserCommand& command)
+		{
+			using Why = Events::UserCommandRefused::Why;
+			const auto refused = [&](Why why) { owner.publish(Events::UserCommandRefused{handle, command.command, why}); };
+
+			if (!session || !session->isLoggedIn()) return refused(Why::NoSession);
+
+			const bool aboutUser = !command.userId.empty();
+			const UserCommand* known = userCommands.find(command.command);
+			if (!known || known->separator
+			    || !(known->contexts & (aboutUser ? UserCommand::OnUser : UserCommand::OnHub)))
+				return refused(Why::NoSuchCommand);
+
+			const QuickDC::User* user = aboutUser ? session->getUser(command.userId.c_str()) : nullptr;
+			if (aboutUser && (!user || converted(user).sourceId != command.sourceId)) return refused(Why::NoSuchUser);
+
+			if (!session->sendUserCommand(userCommands.textOf(command.command), user, command.answers))
+				refused(Why::Unsendable);
+		}
+
 		bool subscribeBoard(const std::string& board, uint64_t cursor) override
 		{
 			return Hub::subscribeBoard(board.c_str(), cursor);
@@ -407,6 +428,7 @@ class QuickDC::Api::Service::HubSession final : public QuickDC::Hub, public Quic
 			owner.publish(status);
 
 			const bool up = netstate == NetConnected || netstate == NetTlsConnected;
+			if (!up) userCommands.clear();
 			if (up && !silence)
 				silence = std::make_unique<Samurai::Timer>(owner.core.loop(), this,
 					std::chrono::seconds(HUB_SILENCE_SECONDS), true);
@@ -527,6 +549,13 @@ class QuickDC::Api::Service::HubSession final : public QuickDC::Hub, public Quic
 		{
 			owner.publish(Events::ChatStateChanged{handle, converted(user), direct, state});
 		}
+
+		void EventUserCommand(const char* name, unsigned contexts, const char* command, bool separator) override
+		{
+			tell(userCommands.offer(text(name), contexts, text(command), separator));
+		}
+
+		void EventUserCommandWithdrawn(const char* name) override { tell(userCommands.withdraw(text(name))); }
 
 		void EventChatReplayed(const char* nick, const char* cid, const char* message,
 		                       bool action, bool richText, uint64_t timestamp) override
@@ -656,6 +685,14 @@ class QuickDC::Api::Service::HubSession final : public QuickDC::Hub, public Quic
 		/** The address it was opened by, which is what the visit was recorded under. */
 		std::string opened;
 		bool allowPeerConnections = true;
+		UserCommands userCommands;
+
+		void tell(const UserCommands::Change& change)
+		{
+			for (const uint64_t id : change.withdrawn) owner.publish(Events::UserCommandWithdrawn{handle, id});
+			if (change.offered) owner.publish(Events::UserCommandOffered{handle, *change.offered});
+		}
+
 		/** From the connection coming up until the hub first says something. */
 		std::unique_ptr<Samurai::Timer> silence;
 };
@@ -2035,6 +2072,12 @@ void QuickDC::Api::Service::run(const Commands::SendPrivateChat& command)
 void QuickDC::Api::Service::run(const Commands::SendChatState& command)
 {
 	if (HubSession* hub = session(command.hub)) hub->tellChatState(command.userId, command.state);
+}
+
+void QuickDC::Api::Service::run(const Commands::RunUserCommand& command)
+{
+	if (HubSession* hub = session(command.hub)) hub->runUserCommand(command);
+	else publish(Events::UserCommandRefused{command.hub, command.command, Events::UserCommandRefused::Why::NoSession});
 }
 
 void QuickDC::Api::Service::run(const Commands::SendPassword& command)

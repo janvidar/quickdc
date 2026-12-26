@@ -52,6 +52,7 @@ set(QUICKDC_SOURCES
     network/transfer.cpp
     network/transfermanager.cpp
     network/user.cpp
+    network/usercommands.cpp
     network/usermanager.cpp
     network/dc/clientcommands.cpp
     network/dc/clientsession.cpp

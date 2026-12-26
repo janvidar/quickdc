@@ -123,6 +123,12 @@ typedef uint32_t sid_t;
  */
 #define ADC_EXT_TYPING                  "TYPE"
 
+/*
+ * User commands: CMD, by which a hub offers entries for the menu about a user. The
+ * draft's name is the one older hubs look for before they send any.
+ */
+#define ADC_EXT_UCMD_DRAFT              "UCM0"
+
 #define ADC_INDEX_FILE                  "files.xml"
 #define ADC_INDEX_FILE_BZ2              "files.xml.bz2"
 

@@ -298,6 +298,19 @@ const char* name(Ev::HubRedirect::Why why)
 	return "?";
 }
 
+const char* name(Ev::UserCommandRefused::Why why)
+{
+	using W = Ev::UserCommandRefused::Why;
+	switch (why)
+	{
+		case W::NoSession:     return "NoSession";
+		case W::NoSuchCommand: return "NoSuchCommand";
+		case W::NoSuchUser:    return "NoSuchUser";
+		case W::Unsendable:    return "Unsendable";
+	}
+	return "?";
+}
+
 const char* name(Ev::KickRefused::Why why)
 {
 	using W = Ev::KickRefused::Why;
@@ -900,6 +913,27 @@ struct Fields {
 	{
 		return {"ChatStateChanged", {
 			{"hub", hub(e.hub)}, {"user", user(e.user)}, {"privately", e.privately}, {"state", name(e.state)}}};
+	}
+
+	Out operator()(const Ev::UserCommandOffered& e) const
+	{
+		Array questions;
+		for (const auto& question : e.command.questions)
+			questions.push_back(Object{
+				{"text", question.text}, {"choices", strings(question.choices)}, {"chosen", question.chosen}});
+		return {"UserCommandOffered", {
+			{"hub", hub(e.hub)}, {"command", e.command.id}, {"path", strings(e.command.path)},
+			{"contexts", e.command.contexts}, {"separator", e.command.separator}, {"questions", questions}}};
+	}
+
+	Out operator()(const Ev::UserCommandWithdrawn& e) const
+	{
+		return {"UserCommandWithdrawn", {{"hub", hub(e.hub)}, {"command", e.command}}};
+	}
+
+	Out operator()(const Ev::UserCommandRefused& e) const
+	{
+		return {"UserCommandRefused", {{"hub", hub(e.hub)}, {"command", e.command}, {"why", name(e.why)}}};
 	}
 
 	Out operator()(const Ev::HistoryReplayed& e) const

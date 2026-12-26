@@ -40,6 +40,7 @@
 #include "network/filesource.h"
 #include "network/transfermanager.h"
 #include "network/user.h"
+#include "network/usercommands.h"
 #include "config/settings.h"
 #include "network/tor.h"
 #include "network/onionservice.h"
@@ -391,6 +392,8 @@ void ADC::HubSession::EventConnected(const Samurai::IO::Net::Socket*)
 
 		/* Likewise HIS0, which a hub announces back only to a client that offered it. */
 		cmd->addArgument("AD", ADC_EXT_HISTORY);
+		cmd->addArgument("AD", ADC_EXT_UCMD);
+		cmd->addArgument("AD", ADC_EXT_UCMD_DRAFT);
 		send(cmd);
 
 		listener->EventNetStatus(QuickDC::HubListener::NetConnected);
@@ -581,6 +584,8 @@ void ADC::HubSession::EventTLSConnected(const Samurai::IO::Net::Socket*)
 		   with whether a client reads bulletins. */
 		cmd->addArgument("AD", ADC_EXT_BULLETIN);
 		cmd->addArgument("AD", ADC_EXT_HISTORY);
+		cmd->addArgument("AD", ADC_EXT_UCMD);
+		cmd->addArgument("AD", ADC_EXT_UCMD_DRAFT);
 		send(cmd);
 		listener->EventNetStatus(QuickDC::HubListener::NetConnected);
 	} else {
@@ -1000,6 +1005,99 @@ void ADC::HubSession::sendChatState(const QuickDC::User* user, QuickDC::ChatStat
 
 	cmd->addArgument(ADC::chatStateCode(state));
 	send(cmd);
+}
+
+
+static std::string escaped(const std::string& text)
+{
+	std::string out;
+	for (const char c : text)
+	{
+		if (c == ' ') out += "\\s";
+		else if (c == '\n') out += "\\n";
+		else if (c == '\\') out += "\\\\";
+		else if (c) out += c;
+	}
+	return out;
+}
+
+/* A user's INF fields, as the keywords of a user command name them after 'prefix'. */
+static void nameFields(QuickDC::UserCommandFields& fields, const std::string& prefix, const QuickDC::User& user)
+{
+	const auto text = [&](const char* field, const char* value) {
+		if (value && *value) fields[prefix + field] = value;
+	};
+	const auto number = [&](const char* field, uint64_t value) { fields[prefix + field] = std::to_string(value); };
+
+	const char* cid = reinterpret_cast<const char*>(user.getClientID());
+	text("SID", user.getID());
+	text("CID", cid);
+	text("ID", cid);
+	text("NI", user.getNick());
+	text("DE", user.getDescription());
+	text("EM", user.getEmail());
+	text("VE", user.getUserAgent());
+	text("SU", user.getSupports());
+	text("KP", user.getKeyprint());
+	text("I4", user.getAddressIPv4());
+	text("I6", user.getAddressIPv6());
+	number("SS", user.getSharedBytes());
+	number("SF", user.getSharedFiles());
+	number("SL", user.getNumSlots());
+	number("HN", user.getHubsRegular());
+	number("HR", user.getHubsRegistered());
+	number("HO", user.getHubsOperator());
+	if (user.getPortIPv4()) number("U4", user.getPortIPv4());
+	if (user.getPortIPv6()) number("U6", user.getPortIPv6());
+}
+
+bool ADC::HubSession::sendUserCommand(const std::string& text, const QuickDC::User* user,
+                                      const std::vector<std::string>& answers)
+{
+	/* Far more than any command says, and what repeating a long field could go past. */
+	constexpr size_t MAX_EXPANDED = 65536;
+
+	QuickDC::UserCommandFields fields;
+	for (const auto& [field, value] : announcedInfo)
+		if (field != "PD") fields["my" + field] = value;
+	if (const QuickDC::User* me = getLocalUser()) nameFields(fields, "my", *me);
+	if (user) nameFields(fields, "user", *user);
+	fields["hubNI"] = hubname;
+	fields["hubDE"] = hubdesc;
+	fields["hubVE"] = hubversion;
+
+	const time_t now = time(nullptr);
+	std::tm local{};
+#ifdef _WIN32
+	localtime_s(&local, &now);
+#else
+	localtime_r(&now, &local);
+#endif
+
+	const std::string expanded = QuickDC::expandUserCommand(text, fields, answers, local, escaped);
+	if (expanded.size() > MAX_EXPANDED) return false;
+
+	/* All of them read before any is sent: half a command is not what was asked for. */
+	std::vector<std::unique_ptr<ADC::Command>> commands;
+	for (size_t at = 0; at < expanded.size();)
+	{
+		const size_t end = std::min(expanded.find('\n', at), expanded.size());
+		const std::string line = expanded.substr(at, end - at);
+		at = end + 1;
+		if (line.empty()) continue;
+
+		auto command = std::make_unique<ADC::Command>();
+		if (!ADC::Parser::parse(line.data(), line.size(), *command)) return false;
+
+		const bool relayed = command->isCommandBroadcast() || command->isCommandDirect()
+			|| command->isCommandEcho() || command->isCommandFeature();
+		if (!relayed && !command->isCommandHub()) return false;
+		if (relayed && sid != command->getSourceID()) return false;
+		commands.push_back(std::move(command));
+	}
+
+	for (auto& command : commands) send(command.release());
+	return !commands.empty();
 }
 
 
@@ -2548,6 +2646,18 @@ void ADC::HubSession::onChatState(const char* from, bool direct, QuickDC::ChatSt
 
 	if (const QuickDC::User* user = users->getUser(from))
 		listener->EventChatState(user, direct, state);
+}
+
+
+void ADC::HubSession::onUserCommand(const char* name, int contexts, const char* text, bool separator)
+{
+	listener->EventUserCommand(name, contexts > 0 ? static_cast<unsigned>(contexts) : 0, text, separator);
+}
+
+
+void ADC::HubSession::onUserCommandWithdrawn(const char* name)
+{
+	listener->EventUserCommandWithdrawn(name);
 }
 
 

@@ -689,6 +689,31 @@ bool ADC::CmdHistoryEnd::invoke(ADC::Command* cmd) {
 	return true;
 }
 
+bool ADC::CmdUserCommand::invoke(ADC::Command* cmd) {
+	cmd->setPriority(ADC::Command::Low);
+
+	const char* name = cmd->getArgument(0);
+	if (!name || !*name) return false;
+
+	/* From the second argument on: a name may start with a flag's letters. */
+	const auto set = [&](const char* flag) {
+		const char* value = cmd->getArgument(flag, 2, 1);
+		return value && !strcmp(value, "1");
+	};
+
+	if (set("RM"))
+	{
+		session->onUserCommandWithdrawn(name);
+		return true;
+	}
+
+	const char* contexts = cmd->getArgument("CT", 2, 1);
+	const char* text = cmd->getArgument("TT", 2, 1);
+	session->onUserCommand(name, contexts ? Samurai::Util::Convert::to_int32(contexts) : 0,
+	                       text ? text : "", set("SP"));
+	return true;
+}
+
 bool ADC::CmdTyping::invoke(ADC::Command* cmd) {
 	cmd->setPriority(ADC::Command::Low);
 

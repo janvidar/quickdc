@@ -23,6 +23,7 @@
 #include "api/bulletins.h"
 #include "api/dropverdict.h"
 #include "api/hublistentry.h"
+#include "api/usercommand.h"
 #include "api/networkmode.h"
 
 #include <cstdint>
@@ -489,6 +490,19 @@ struct SendChatState {
 	HubHandle hub = 0;
 	std::string userId;
 	ChatState state = ChatState::Active;
+};
+
+/**
+ * Run a command the hub offered (UserCommandOffered), with 'answers' to its questions
+ * in their order. About 'userId' where not empty, who must still be the one 'sourceId'
+ * names: a hub gives the id of somebody who left to somebody else.
+ */
+struct RunUserCommand {
+	HubHandle hub = 0;
+	uint64_t command = 0;
+	std::string userId;
+	std::string sourceId;
+	std::vector<std::string> answers;
 };
 
 struct SendPassword {
@@ -1042,6 +1056,23 @@ struct ChatStateChanged {
 };
 
 /**
+ * The hub offers a command for the menu about a user, or about itself. In the order
+ * they are to be shown in, and none outlives the connection: a HubNetStatus other than
+ * Connected or TlsConnected takes them all back.
+ */
+struct UserCommandOffered { HubHandle hub = 0; UserCommand command; };
+struct UserCommandWithdrawn { HubHandle hub = 0; uint64_t command = 0; };
+
+/** A RunUserCommand of which nothing was sent. Unsendable: what the hub had it say is not a message to it. */
+struct UserCommandRefused {
+	enum class Why { NoSession, NoSuchCommand, NoSuchUser, Unsendable };
+
+	HubHandle hub = 0;
+	uint64_t command = 0;
+	Why why = Why::NoSession;
+};
+
+/**
  * The hub has replayed what was said in main chat while this client was away
  * (HIS0), the lines themselves having come as ChatReceived marked 'replayed'.
  * 'gap' says its history did not reach back far enough to cover all of it.
@@ -1557,6 +1588,7 @@ struct Command {
 		Commands::SendChat,
 		Commands::SendPrivateChat,
 		Commands::SendChatState,
+		Commands::RunUserCommand,
 		Commands::SendPassword,
 		Commands::RequestHistory,
 		Commands::SubscribeBoard,
@@ -1634,6 +1666,9 @@ struct Event {
 		Events::HubRedirect,
 		Events::ChatReceived,
 		Events::ChatStateChanged,
+		Events::UserCommandOffered,
+		Events::UserCommandWithdrawn,
+		Events::UserCommandRefused,
 		Events::HistoryReplayed,
 		Events::ChatMedia,
 		Events::HistoryRestored,

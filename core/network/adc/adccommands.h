@@ -71,6 +71,9 @@ const char* chatStateCode(QuickDC::ChatState state);
 	/* TPN, somebody typing or having stopped (TYPE). */
 	ADC_HUB_CMD_CLASS(CmdTyping);
 
+	/* ICMD, the hub offering a user command or taking one back (UCMD). */
+	ADC_HUB_CMD_CLASS(CmdUserCommand);
+
 	ADC_CLIENT_CMD_CLASS(CCmdSUP);
 	ADC_CLIENT_CMD_CLASS(CCmdINF);
 	ADC_CLIENT_CMD_CLASS(CCmdSTA);
